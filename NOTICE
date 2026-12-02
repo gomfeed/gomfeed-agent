@@ -1,0 +1,12 @@
+Gomfeed agent
+Copyright 2026 Nguyen Nguyen Khai
+
+This software is licensed under the Functional Source License, Version 1.1,
+ALv2 Future License (FSL-1.1-ALv2). See LICENSE.
+
+It uses third-party components under their own licenses. Every installer
+and update carries their full texts in THIRD_PARTY_LICENSES.txt, next to
+agent.mjs; apps/agent/scripts/third-party-licenses.ts builds it.
+
+The Gomfeed name and logo are not covered by the license. See
+TRADEMARKS.md.
