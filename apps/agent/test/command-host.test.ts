@@ -161,7 +161,7 @@ describe.skipIf(!chromePath || noDisplay)('command host process on a real Chrome
           (_err, stdout, stderr) => resolve({ code: child.exitCode, stdout, stderr }),
         );
       });
-      expect(out.code, out.stderr).toBe(0);
+      expect(out.code, `${out.stdout}\n${out.stderr}`).toBe(0);
       expect(JSON.parse(out.stdout)).toEqual({ ok: true, data: [{ text: '-dash text', title: 'demo' }] });
       expect(existsSync(join(dir, 'host-test', 'Local State'))).toBe(true);
       expect(existsSync(join(dir, 'host-test.lock'))).toBe(false);

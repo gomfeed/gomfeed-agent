@@ -294,7 +294,8 @@ export async function startChrome(o: StartOptions): Promise<StartedChrome> {
     spawnError = err;
   });
   if (o.detached) child.unref();
-  const deadline = Date.now() + (o.readyMs ?? 10_000);
+  // A first start on a new profile can take well over ten seconds on a slow Windows machine.
+  const deadline = Date.now() + (o.readyMs ?? 30_000);
   while (Date.now() < deadline) {
     if (spawnError) throw new HostError('NEED_SETUP', `could not start Chrome: ${(spawnError as Error).message}`, EXIT.CONFIG);
     const endpoint = await liveEndpoint(o.userDataDir, o.fetch);
