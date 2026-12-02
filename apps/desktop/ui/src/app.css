@@ -1,0 +1,18 @@
+@import "./styles/theme.css";
+
+@source "./";
+
+/* A desktop window, not a web page: no rubber-band scroll, no text selection outside what is meant
+   to be copied (the command and the log). */
+html,
+body {
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
