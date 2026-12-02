@@ -59,6 +59,33 @@ jobs:
       - run: cargo clippy --manifest-path apps/agent-launcher/Cargo.toml --locked --all-targets --features test-support -- -D warnings
       - run: cargo test --manifest-path apps/agent-launcher/Cargo.toml --locked --features test-support
 
+  # The desktop app's Rust side; its window (React) is typechecked and tested by the unit job.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable
+      - run: pnpm --filter desktop build
+      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+      - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
+
   # The install scripts are run end to end by the unit job (apps/agent/test/install-scripts.test.ts).
   install-scripts:
     strategy:

@@ -2,7 +2,11 @@
 
 [English](README.md)
 
-Agent Gomfeed chạy trên chính máy tính của bạn. Nó nhận job từ hub Gomfeed mà bạn đã đăng ký, rồi chạy job đó trong Chrome, ở một profile Chrome riêng mà agent giữ cho từng profile của nó. Repo này chứa code chạy trên máy bạn, để bạn đọc được và kiểm được một bản phát hành tải về có đúng là build từ code này không. Để cài:
+Agent Gomfeed chạy trên chính máy tính của bạn. Nó nhận job từ hub Gomfeed mà bạn đã đăng ký, rồi chạy job đó trong Chrome, ở một profile Chrome riêng mà agent giữ cho từng profile của nó. Repo này chứa code chạy trên máy bạn, để bạn đọc được và kiểm được một bản phát hành tải về có đúng là build từ code này không.
+
+Cách dễ nhất là dùng ứng dụng Gomfeed (`apps/desktop`): tải [`Gomfeed-universal.dmg`](https://github.com/gomfeed/gomfeed-agent/releases/latest/download/Gomfeed-universal.dmg) cho macOS 13 trở lên hoặc [`Gomfeed-Setup-x64.exe`](https://github.com/gomfeed/gomfeed-agent/releases/latest/download/Gomfeed-Setup-x64.exe) cho Windows 10 và 11. Ứng dụng cài agent, hướng dẫn bạn thiết lập trong một cửa sổ và nằm sẵn trên thanh menu hoặc khay hệ thống. Ứng dụng chưa được ký bằng chứng chỉ của Apple hay Microsoft, nên lần mở đầu tiên hệ điều hành sẽ hỏi lại một lần: trên macOS, vào Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Vẫn mở; trên Windows, bấm Thông tin thêm → Vẫn chạy. Các tệp của ứng dụng cũng có trong `SHA256SUMS.txt` của bản phát hành như mọi tệp khác.
+
+Để cài bằng terminal:
 
 ```sh
 curl -fsSL https://gomfeed.com/install.sh | sh          # macOS

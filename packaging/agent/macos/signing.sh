@@ -2,9 +2,16 @@
 # Apple code signing for the macOS release, run by the release workflow on a macOS runner. It never installs
 # or runs project dependencies. Passwords come from environment variables named on the command line.
 #
-#   signing.sh self-signed --out <file.p12> --password-env NAME
-#       A throwaway code signing certificate and key in a PKCS#12 file, for test runs without an Apple
-#       account. codesign accepts an untrusted identity.
+#   signing.sh self-signed --out <file.p12> --password-env NAME [--days N] [--name TEXT]
+#       A code signing certificate and key in a PKCS#12 file, for runs without an Apple account; codesign
+#       accepts an untrusted identity. Throwaway by default (2 days); the persistent one releases sign the
+#       desktop app with is made once with --days 3650 --name Gomfeed (docs/agent-release-signing.md).
+#   signing.sh release-keychain --keychain <file> --mode release|test
+#       The release workflow's identity: in release mode the Developer ID in MACOS_APP_CERT_P12 /
+#       MACOS_APP_CERT_PASSWORD, else the persistent self-signed one in MACOS_SELF_SIGNED_P12 /
+#       MACOS_SELF_SIGNED_PASSWORD, else (and always in test mode) a throwaway self-signed one. The p12
+#       values are base64. Imports it like `keychain` (password in KEYCHAIN_PASSWORD) and prints
+#       "<sha1> developer-id" or "<sha1> self-signed".
 #   signing.sh keychain --keychain <file> --password-env NAME --p12 <file.p12> --p12-password-env NAME
 #       A new keychain holding only that identity, unlocked and added to the user's keychain search list
 #       (codesign finds identities only there); prints the identity's SHA-1.
@@ -25,7 +32,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,15p' "${BASH_SOURCE[0]}" >&2
+  sed -n '2,23p' "${BASH_SOURCE[0]}" >&2
   exit 2
 }
 
@@ -40,17 +47,21 @@ secret() {
 }
 
 cmd_self_signed() {
-  local out='' password_env=''
+  local out='' password_env='' days=2 name='Gomfeed Agent Test Signing'
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || usage
     case "$1" in
       --out) out="$2" ;;
       --password-env) password_env="$2" ;;
+      --days) days="$2" ;;
+      --name) name="$2" ;;
       *) usage ;;
     esac
     shift 2
   done
   [ -n "$out" ] && [ -n "$password_env" ] || usage
+  [[ "$days" =~ ^[1-9][0-9]{0,4}$ ]] || die "--days must be a number of days"
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9\ .-]{0,63}$ ]] || die "--name may hold letters, digits, spaces, dots and dashes"
   [ ! -e "$out" ] || die "$out exists"
   secret "$password_env" >/dev/null
   local work
@@ -63,16 +74,16 @@ distinguished_name = dn
 x509_extensions = ext
 prompt = no
 [dn]
-CN = Gomfeed Agent Test Signing
+CN = $name
 [ext]
 basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,codeSigning
 EOF
-  "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days 2 -config "$work/req.cnf" \
+  "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days "$days" -config "$work/req.cnf" \
     -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null || die "could not create the certificate"
   (umask 077 && "$OPENSSL" pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" \
-    -name "Gomfeed Agent Test Signing" -out "$out" -passout "env:$password_env") \
+    -name "$name" -out "$out" -passout "env:$password_env") \
     || die "could not write $out"
   echo "self-signed certificate written to $out" >&2
 }
@@ -106,7 +117,7 @@ cmd_keychain() {
   # Locks again after six hours or on sleep; a run never takes that long.
   security set-keychain-settings -lut 21600 "$keychain"
   security unlock-keychain -p "$password" "$keychain"
-  security import "$p12" -k "$keychain" -f pkcs12 -P "$p12_password" -T /usr/bin/codesign >/dev/null
+  security import "$p12" -k "$keychain" -f pkcs12 -P "$p12_password" -x -T /usr/bin/codesign >/dev/null
   # Lets codesign use the key without a dialog.
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
   local current=() line
@@ -118,6 +129,50 @@ cmd_keychain() {
   done < <(security list-keychains -d user)
   security list-keychains -d user -s "$keychain" "${current[@]+"${current[@]}"}"
   echo "$fingerprint"
+}
+
+cmd_release_keychain() {
+  local keychain='' mode=''
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in
+      --keychain) keychain="$2" ;;
+      --mode) mode="$2" ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [ -n "$keychain" ] || usage
+  case "$mode" in release | test) ;; *) usage ;; esac
+  secret KEYCHAIN_PASSWORD >/dev/null
+  local work kind
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064 # expand now: the variable is local
+  trap "rm -rf '$work'" RETURN
+  # The certificate is decoded to a file only long enough to import it.
+  if [ "$mode" = release ] && [ -n "${MACOS_APP_CERT_P12:-}" ] && [ -n "${MACOS_APP_CERT_PASSWORD:-}" ]; then
+    kind=developer-id
+    (umask 077 && printf '%s' "$MACOS_APP_CERT_P12" | base64 --decode >"$work/cert.p12") || die "MACOS_APP_CERT_P12 is not base64"
+    P12_PASSWORD="$MACOS_APP_CERT_PASSWORD"
+  elif [ "$mode" = release ] && [ -n "${MACOS_SELF_SIGNED_P12:-}" ] && [ -n "${MACOS_SELF_SIGNED_PASSWORD:-}" ]; then
+    kind=self-signed
+    echo "::warning::no Developer ID certificate (MACOS_APP_CERT_P12, MACOS_APP_CERT_PASSWORD): signing with the persistent self-signed one. Installs by curl, irm and Homebrew run; a download from a browser is stopped by Gatekeeper until the member allows it." >&2
+    (umask 077 && printf '%s' "$MACOS_SELF_SIGNED_P12" | base64 --decode >"$work/cert.p12") || die "MACOS_SELF_SIGNED_P12 is not base64"
+    P12_PASSWORD="$MACOS_SELF_SIGNED_PASSWORD"
+  else
+    kind=self-signed
+    if [ "$mode" = release ]; then
+      echo "::warning::no Developer ID certificate and no persistent self-signed one (MACOS_SELF_SIGNED_P12, MACOS_SELF_SIGNED_PASSWORD): signing with a throwaway certificate, so macOS sees this release's desktop app as a new app." >&2
+    fi
+    P12_PASSWORD="$("$OPENSSL" rand -hex 24)"
+    export P12_PASSWORD
+    cmd_self_signed --out "$work/cert.p12" --password-env P12_PASSWORD
+  fi
+  export P12_PASSWORD
+  local identity
+  identity="$(cmd_keychain --keychain "$keychain" --password-env KEYCHAIN_PASSWORD --p12 "$work/cert.p12" --p12-password-env P12_PASSWORD)"
+  unset P12_PASSWORD
+  echo "$identity $kind"
 }
 
 cmd_delete_keychain() {
@@ -181,6 +236,7 @@ shift
 case "$command" in
   self-signed) cmd_self_signed "$@" ;;
   keychain) cmd_keychain "$@" ;;
+  release-keychain) cmd_release_keychain "$@" ;;
   delete-keychain) cmd_delete_keychain "$@" ;;
   codesign) cmd_codesign "$@" ;;
   *) usage ;;

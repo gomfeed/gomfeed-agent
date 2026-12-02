@@ -2,7 +2,11 @@
 
 [Tiếng Việt](README.vi.md)
 
-The Gomfeed agent runs on your own computer. It takes jobs from the Gomfeed hub you enrolled it with and runs them in Chrome, in a separate Chrome profile it keeps for each of its profiles. This repository holds the code that runs on your machine, so you can read it and check that a downloaded release was built from it. To install it:
+The Gomfeed agent runs on your own computer. It takes jobs from the Gomfeed hub you enrolled it with and runs them in Chrome, in a separate Chrome profile it keeps for each of its profiles. This repository holds the code that runs on your machine, so you can read it and check that a downloaded release was built from it.
+
+The easiest way in is the Gomfeed app (`apps/desktop`): download [`Gomfeed-universal.dmg`](https://github.com/gomfeed/gomfeed-agent/releases/latest/download/Gomfeed-universal.dmg) for macOS 13 or later or [`Gomfeed-Setup-x64.exe`](https://github.com/gomfeed/gomfeed-agent/releases/latest/download/Gomfeed-Setup-x64.exe) for Windows 10 and 11. It installs the agent, walks you through setup in a window and stays in the menu bar or tray. It is not signed with an Apple or Microsoft certificate yet, so the first open asks once: on macOS, System Settings → Privacy & Security → Open Anyway; on Windows, More info → Run anyway. Its files are listed in the release's `SHA256SUMS.txt` like the others.
+
+To install from a terminal instead:
 
 ```sh
 curl -fsSL https://gomfeed.com/install.sh | sh          # macOS
