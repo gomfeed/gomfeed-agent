@@ -18,7 +18,7 @@
 # the README's `gh attestation verify --source-ref` checks. Publishing only creates a draft GitHub Release,
 # only in release mode, and only after approval in the `release` environment. Uploading index.json and the
 # archives to the release source agents update from is a separate manual step. Once the draft is
-# published, the homebrew-tap job pushes the formula with the HOMEBREW_TAP_TOKEN secret.
+# published, the homebrew-tap job pushes the formula with the HOMEBREW_TAP_DEPLOY_KEY secret.
 #
 # No pull request can start this workflow. Every action is pinned to a commit because this workflow
 # handles the signing key.
@@ -377,13 +377,14 @@ jobs:
           echo "::add-mask::$KEYCHAIN_PASSWORD"
           export KEYCHAIN_PASSWORD
           p12="$RUNNER_TEMP/app-cert.p12"
-          if [ "$MODE" = test ]; then
+          if [ "$MODE" = test ] || [ -z "$MACOS_APP_CERT_P12" ] || [ -z "$MACOS_APP_CERT_PASSWORD" ]; then
+            if [ "$MODE" = release ]; then
+              echo "::warning::the release environment has no Developer ID certificate (MACOS_APP_CERT_P12, MACOS_APP_CERT_PASSWORD): signing with a self-signed one. Installs by curl, irm and Homebrew run; an archive downloaded in a browser is stopped by Gatekeeper."
+            fi
+            echo "SELF_SIGNED=1" >> "$GITHUB_ENV"
             MACOS_APP_CERT_PASSWORD="$(openssl rand -hex 24)"
             export MACOS_APP_CERT_PASSWORD
             packaging/agent/macos/signing.sh self-signed --out "$p12" --password-env MACOS_APP_CERT_PASSWORD
-          elif [ -z "$MACOS_APP_CERT_P12" ] || [ -z "$MACOS_APP_CERT_PASSWORD" ]; then
-            echo "::error::the release environment needs the MACOS_APP_CERT_P12 and MACOS_APP_CERT_PASSWORD secrets"
-            exit 1
           else
             (umask 077 && printf '%s' "$MACOS_APP_CERT_P12" | base64 --decode > "$p12")
           fi
@@ -391,12 +392,12 @@ jobs:
             --password-env KEYCHAIN_PASSWORD --p12 "$p12" --p12-password-env MACOS_APP_CERT_PASSWORD)"
           rm -f "$p12"
           echo "IDENTITY=$identity" >> "$GITHUB_ENV"
-      # Release mode adds Apple's secure timestamp.
+      # A Developer ID signature in release mode adds Apple's secure timestamp.
       - name: sign the binaries
         run: |
           set -euo pipefail
           timestamp=()
-          if [ "$MODE" = release ]; then timestamp=(--timestamp); fi
+          if [ "$MODE" = release ] && [ -z "${SELF_SIGNED:-}" ]; then timestamp=(--timestamp); fi
           for arch in arm64 x64; do
             work="$RUNNER_TEMP/darwin-$arch"
             mkdir -p "$work"
@@ -830,19 +831,21 @@ jobs:
           fi
       - name: commit the formula to the tap
         env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
-            echo "::error::the release environment has no HOMEBREW_TAP_TOKEN secret"
+          if [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then
+            echo "::error::the release environment has no HOMEBREW_TAP_DEPLOY_KEY secret"
             exit 1
           fi
           tap="$RUNNER_TEMP/tap"
-          # The token goes in a header, never in the remote URL that git prints and stores.
-          auth=$(printf 'x-access-token:%s' "$HOMEBREW_TAP_TOKEN" | base64 | tr -d '\n')
-          echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" clone --depth 1 "https://github.com/$TAP_REPO.git" "$tap"
-          git -C "$tap" config "http.https://github.com/.extraheader" "AUTHORIZATION: basic $auth"
+          # A deploy key that can write to the tap and nothing else, in a file of this job only.
+          key="$RUNNER_TEMP/tap-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$HOMEBREW_TAP_DEPLOY_KEY" > "$key")
+          curl -fsSL https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -l git -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          git clone --depth 1 "ssh://github.com/$TAP_REPO.git" "$tap"
           mkdir -p "$tap/Formula"
           cp "$RUNNER_TEMP/formula/gomfeed.rb" "$tap/Formula/gomfeed.rb"
           cd "$tap"
