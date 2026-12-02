@@ -1,0 +1,27 @@
+# Pull requests are not accepted (see CONTRIBUTING.md): this repository is written by a one-way sync.
+# pull_request_target runs with this repository's token, so this workflow must never check out or run
+# anything from the pull request. It only comments and closes.
+name: close external pull requests
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pull_number,
+              body: 'Thank you! This repository is published from a private monorepo by a one-way sync, so pull requests cannot be merged here. Please describe the change in an issue instead; see CONTRIBUTING.md.',
+            });
+            await github.rest.pulls.update({ owner, repo, pull_number, state: 'closed' });
