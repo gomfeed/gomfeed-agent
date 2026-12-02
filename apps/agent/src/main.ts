@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { AgentError, errorMessage } from './agent-error.ts';
-import { isErrorCode } from '@gomfeed/contracts/agent';
+import { isErrorCode, type AgentStatusJson, type DoctorJson, type ProfileLoginJson, type ProfileStatusJson } from '@gomfeed/contracts/agent';
 import { findChrome, openProfileWindow, profileDir } from './browser/chrome.ts';
 import { HostError } from './browser/host-error.ts';
 import { daemonAction, cmdDaemon } from './cli/daemon.ts';
@@ -13,8 +13,8 @@ import { cmdRun } from './cli/run.ts';
 import { parseSetup, runSetup } from './cli/setup.ts';
 import { args, printError, quoteName, USAGE, waitForEnter } from './cli/shared.ts';
 import { cmdUpdate } from './cli/update.ts';
-import { loadConfig, setWrites } from './config.ts';
-import { runDoctor } from './doctor.ts';
+import { configExists, loadConfig, setWrites } from './config.ts';
+import { doctorReport, profileLogins, runDoctor, type ProfileLogin } from './doctor.ts';
 import { lockHolder } from './instance-lock.ts';
 import { openJournal } from './journal.ts';
 import { resolvePaths, type AgentPaths } from './paths.ts';
@@ -38,7 +38,54 @@ function cmdWrites(argv: string[], paths: AgentPaths): void {
   if (lockHolder(paths.lockFile) !== null) console.log('the running agent picks this up at its next poll; no restart needed');
 }
 
-function cmdStatus(paths: AgentPaths): void {
+const JSON_OPTION = { json: { type: 'boolean' } } as const;
+
+/** `--json` and nothing else; anything more is a usage error. */
+function jsonFlag(argv: string[], command: string): boolean {
+  const { values, positionals } = args(argv, JSON_OPTION);
+  if (positionals.length) throw new AgentError('BAD_INPUT', `\`${command}\` takes no arguments besides --json`, USAGE);
+  return values.json === true;
+}
+
+const printJson = (value: unknown) => console.log(JSON.stringify(value));
+
+const loginJson = (p: ProfileLogin): ProfileLoginJson => ({ name: p.name, windowOpen: p.windowOpen, networks: p.networks });
+
+function pendingResults(paths: AgentPaths): number {
+  const journal = openJournal(paths.journalFile);
+  try {
+    return journal.list().length;
+  } finally {
+    journal.close();
+  }
+}
+
+function cmdStatus(argv: string[], paths: AgentPaths): void {
+  const json = jsonFlag(argv, 'status');
+  if (json) {
+    // A program asks "is it set up?" before anything else, so no login is an answer, not an error.
+    if (!configExists(paths.configFile)) {
+      printJson({ loggedIn: false, version: AGENT_VERSION } satisfies AgentStatusJson);
+      return;
+    }
+    const config = loadConfig(paths.configFile);
+    const pid = lockHolder(paths.lockFile);
+    printJson({
+      loggedIn: true,
+      version: AGENT_VERSION,
+      agentId: config.agentId,
+      workspaceId: config.workspaceId,
+      hubUrl: config.hubUrl,
+      running: pid !== null,
+      pid,
+      writes: config.writes,
+      dataDir: paths.dataDir,
+      logsDir: paths.logsDir,
+      profiles: config.profiles.map((name) => ({ name, chromeProfile: existsSync(profileDir(paths.browsersDir, name)) })),
+      pending: pid === null ? pendingResults(paths) : null,
+    } satisfies AgentStatusJson);
+    return;
+  }
   const config = loadConfig(paths.configFile);
   const pid = lockHolder(paths.lockFile);
   console.log(`agent      ${config.agentId} (version ${AGENT_VERSION})`);
@@ -48,20 +95,14 @@ function cmdStatus(paths: AgentPaths): void {
   console.log(`writes     ${writesLine(config.writes)}`);
   console.log(`data dir   ${paths.dataDir}`);
   for (const name of config.profiles) console.log(`profile    ${name} ${profileState(paths, name)}`);
-  if (pid === null) {
-    const journal = openJournal(paths.journalFile);
-    try {
-      const pending = journal.list();
-      console.log(`pending    ${pending.length} result(s) waiting for the hub`);
-    } finally {
-      journal.close();
-    }
-  }
+  if (pid === null) console.log(`pending    ${pendingResults(paths)} result(s) waiting for the hub`);
 }
 
-async function cmdDoctor(paths: AgentPaths): Promise<number> {
-  const checks = await runDoctor({ paths, version: AGENT_VERSION });
-  for (const c of checks) console.log(`${c.status.toUpperCase().padEnd(4)} ${c.name}: ${c.detail}`);
+async function cmdDoctor(argv: string[], paths: AgentPaths): Promise<number> {
+  const json = jsonFlag(argv, 'doctor');
+  const { checks, profiles } = await doctorReport({ paths, version: AGENT_VERSION });
+  if (json) printJson({ checks, profiles: profiles.map(loginJson) } satisfies DoctorJson);
+  else for (const c of checks) console.log(`${c.status.toUpperCase().padEnd(4)} ${c.name}: ${c.detail}`);
   return checks.some((c) => c.status === 'fail') ? 1 : 0;
 }
 
@@ -79,10 +120,26 @@ function profileState(paths: AgentPaths, name: string): string {
   return existsSync(profileDir(paths.browsersDir, name)) ? '(Chrome profile set up)' : `(no Chrome profile yet: run \`gomfeed profile open ${quoteName(name)}\` and log in)`;
 }
 
+/** `profile status [<name>] --json`: what the open windows show, cheap enough to poll every few seconds. */
+async function cmdProfileStatus(name: string | undefined, json: boolean, paths: AgentPaths): Promise<void> {
+  const config = loadConfig(paths.configFile);
+  if (name !== undefined && !config.profiles.includes(name)) throw new AgentError('BAD_INPUT', `"${name}" is not one of this agent's profiles (${config.profiles.join(', ')})`);
+  const logins = await profileLogins({ paths }, name === undefined ? config.profiles : [name]);
+  if (json) {
+    printJson({ profiles: logins.map(loginJson) } satisfies ProfileStatusJson);
+    return;
+  }
+  for (const p of logins) {
+    const state = !p.windowOpen ? 'window closed (login unknown)' : p.networks === null ? `window open, unreadable${p.readError ? `: ${p.readError}` : ''}` : p.networks.length ? `logged in to ${p.networks.join(', ')}` : 'window open, logged in nowhere yet';
+    console.log(`profile    ${p.name}: ${state}`);
+  }
+}
+
 async function cmdProfile(argv: string[], paths: AgentPaths): Promise<void> {
-  const { positionals } = args(argv, {});
+  const { values, positionals } = args(argv, JSON_OPTION);
   const [sub, name] = positionals;
-  if (sub !== 'open' || !name || positionals.length !== 2) throw new AgentError('BAD_INPUT', 'expected: profile open <name>', USAGE);
+  if (sub === 'status' && positionals.length <= 2) return cmdProfileStatus(name, values.json === true, paths);
+  if (sub !== 'open' || !name || positionals.length !== 2 || values.json) throw new AgentError('BAD_INPUT', 'expected: profile open <name> | profile status [<name>] [--json]', USAGE);
   const config = loadConfig(paths.configFile);
   if (!config.profiles.includes(name)) throw new AgentError('BAD_INPUT', `"${name}" is not one of this agent's profiles (${config.profiles.join(', ')})`);
   let opened: Awaited<ReturnType<typeof openProfileWindow>>;
@@ -152,10 +209,10 @@ async function main(argv: string[]): Promise<number> {
       if (rest.length) throw new AgentError('BAD_INPUT', '`run` takes no arguments', USAGE);
       return cmdRun(paths);
     case 'status':
-      cmdStatus(paths);
+      cmdStatus(rest, paths);
       return 0;
     case 'doctor':
-      return cmdDoctor(paths);
+      return cmdDoctor(rest, paths);
     case 'writes':
       cmdWrites(rest, paths);
       return 0;

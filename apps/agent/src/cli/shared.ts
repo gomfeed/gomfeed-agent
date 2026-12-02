@@ -8,14 +8,16 @@ export const USAGE = `usage: gomfeed <command>
                                log in, open the profile's Chrome to log in to the networks, check, start the daemon
   login [--url <url>] [--profile <name>]... [--token] [--force]
                                log in through the browser; --token asks for an enr_ token from the web instead
-  auth status|logout           show or remove this machine's login
+  auth status [--json]|logout  show or remove this machine's login
   daemon start [--foreground]|stop|restart|status|remove
   daemon logs [-f] [--lines <n>]
   daemon autostart enable|disable|status
   profile open <name>          open the profile's Chrome window to log in to the networks
+  profile status [<name>] [--json]
+                               which networks the profiles' open Chrome windows are logged in to
   writes on|off|status         turn posting of hub-approved comments on this machine on or off (off by default)
-  doctor                       check the hub, the login, Chrome and the profiles' logins
-  status                       show this agent's login and state
+  doctor [--json]              check the hub, the login, Chrome and the profiles' logins
+  status [--json]              show this agent's login and state
   update                       install the newest signed release now
   version | --version`;
 

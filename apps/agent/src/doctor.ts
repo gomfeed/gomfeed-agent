@@ -116,30 +116,54 @@ function lockHolder(browsersDir: string, profile: string): number | null {
   }
 }
 
-async function checkProfile(deps: DoctorDeps, doFetch: typeof fetch, name: string): Promise<Check[]> {
-  const { browsersDir } = deps.paths;
-  const dir = profileDir(browsersDir, name);
+export interface ProfileLogin {
+  name: string;
+  windowOpen: boolean;
+  /** Null while unknown: the window is closed, or open but its cookies could not be read. */
+  networks: string[] | null;
+  /** Why an open window could not be read. */
+  readError?: string;
+}
+
+/** A profile's login state from its open window only; a closed profile is never started. */
+export async function profileLogin(deps: Pick<DoctorDeps, 'paths' | 'windowCookies'>, doFetch: typeof fetch, name: string): Promise<ProfileLogin> {
+  const dir = profileDir(deps.paths.browsersDir, name);
+  if (!existsSync(dir)) return { name, windowOpen: false, networks: null };
+  const endpoint = await liveEndpoint(dir, doFetch as unknown as FetchFn);
+  // A Chrome running with every window closed has no cookies to read; the next job opens a window in it.
+  if (!endpoint || !(await hasWindow(endpoint, doFetch as unknown as FetchFn))) return { name, windowOpen: false, networks: null };
+  try {
+    return { name, windowOpen: true, networks: loggedInNetworks(await (deps.windowCookies ?? defaultWindowCookies)(endpoint)) };
+  } catch (err) {
+    return { name, windowOpen: true, networks: null, readError: errorMessage(err) };
+  }
+}
+
+/** The light check behind `gomfeed profile status`: open windows' cookie names, no hub call, no Chrome start. */
+export async function profileLogins(deps: Pick<DoctorDeps, 'paths' | 'windowCookies' | 'fetch'>, names: readonly string[]): Promise<ProfileLogin[]> {
+  const doFetch = deps.fetch ?? fetch;
+  return Promise.all(names.map((name) => profileLogin(deps, doFetch, name)));
+}
+
+function checkProfile(deps: DoctorDeps, login: ProfileLogin): Check[] {
+  const { name } = login;
+  const dir = profileDir(deps.paths.browsersDir, name);
   const open = `\`gomfeed profile open ${/\s/.test(name) ? `"${name}"` : name}\``;
   if (!existsSync(dir)) {
     return [{ name: `profile ${name}`, status: 'warn', detail: `no Chrome profile yet, so its jobs fail with NEED_LOGIN: run ${open} and log in` }];
   }
-  const holder = lockHolder(browsersDir, name);
+  const holder = lockHolder(deps.paths.browsersDir, name);
   const checks: Check[] = [{ name: `profile ${name}`, status: 'ok', detail: `${dir}${holder ? `; a job is using it now (pid ${holder})` : ''}` }];
-  const endpoint = await liveEndpoint(dir, doFetch as unknown as FetchFn);
-  // A Chrome running with every window closed has no cookies to read; the next job opens a window in it.
-  if (!endpoint || !(await hasWindow(endpoint, doFetch as unknown as FetchFn))) {
+  if (!login.windowOpen) {
     checks.push({ name: `profile ${name} login`, status: 'ok', detail: `unknown while its window is closed; run ${open} to check or log in` });
-    return checks;
-  }
-  try {
-    const networks = loggedInNetworks(await (deps.windowCookies ?? defaultWindowCookies)(endpoint));
+  } else if (login.readError !== undefined || login.networks === null) {
+    checks.push({ name: `profile ${name} login`, status: 'warn', detail: `could not read the open window: ${login.readError ?? 'unknown error'}` });
+  } else {
     checks.push(
-      networks.length
-        ? { name: `profile ${name} login`, status: 'ok', detail: `logged in to ${networks.join(', ')}` }
+      login.networks.length
+        ? { name: `profile ${name} login`, status: 'ok', detail: `logged in to ${login.networks.join(', ')}` }
         : { name: `profile ${name} login`, status: 'warn', detail: `not logged in to any network yet; log in in the open window` },
     );
-  } catch (err) {
-    checks.push({ name: `profile ${name} login`, status: 'warn', detail: `could not read the open window: ${errorMessage(err)}` });
   }
   return checks;
 }
@@ -207,7 +231,17 @@ async function checkCredentials(client: HubClient, config: AgentConfig, version:
   }
 }
 
+export interface DoctorReport {
+  checks: Check[];
+  profiles: ProfileLogin[];
+}
+
 export async function runDoctor(deps: DoctorDeps): Promise<Check[]> {
+  return (await doctorReport(deps)).checks;
+}
+
+/** Every check, plus each profile's login state as `gomfeed doctor --json` prints it. */
+export async function doctorReport(deps: DoctorDeps): Promise<DoctorReport> {
   const doFetch = deps.fetch ?? fetch;
   const { paths } = deps;
   const checks: Check[] = checkInstall(deps);
@@ -256,6 +290,13 @@ export async function runDoctor(deps: DoctorDeps): Promise<Check[]> {
     checks.push({ name: 'chrome', status: 'ok', detail: version ? `${version} (${chrome})` : chrome });
   }
 
-  if (config) for (const name of config.profiles) checks.push(...(await checkProfile(deps, doFetch, name)));
-  return checks;
+  const profiles: ProfileLogin[] = [];
+  if (config) {
+    for (const name of config.profiles) {
+      const login = await profileLogin(deps, doFetch, name);
+      profiles.push(login);
+      checks.push(...checkProfile(deps, login));
+    }
+  }
+  return { checks, profiles };
 }

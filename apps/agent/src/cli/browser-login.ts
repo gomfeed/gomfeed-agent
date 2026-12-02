@@ -75,7 +75,7 @@ export async function browserLogin(webUrl: string, deps: BrowserLoginDeps = {}):
       return;
     }
     if (url.searchParams.get('state') !== state) {
-      answer(res, 400, 'Sign-in not accepted', 'This page does not belong to the sign-in that is waiting. Run <code>gomfeed login</code> again.');
+      answer(res, 400, 'Sign-in not accepted', 'This page does not belong to the sign-in that is waiting. Start the sign-in again from Gomfeed.');
       return;
     }
     if (url.searchParams.get('error') === 'denied') {
@@ -85,11 +85,11 @@ export async function browserLogin(webUrl: string, deps: BrowserLoginDeps = {}):
     }
     const code = CliLoginCode.safeParse(url.searchParams.get('code'));
     if (!code.success) {
-      answer(res, 400, 'Sign-in not accepted', 'The browser sent no usable code. Run <code>gomfeed login</code> again.');
+      answer(res, 400, 'Sign-in not accepted', 'The browser sent no usable code. Start the sign-in again from Gomfeed.');
       settle.reject(new AgentError('UPSTREAM_BROKEN', 'the browser came back without a usable code'));
       return;
     }
-    answer(res, 200, 'Signed in', 'gomfeed is finishing the sign-in in the terminal. You can close this tab.');
+    answer(res, 200, 'Signed in', 'Gomfeed is finishing the sign-in. You can close this tab.');
     settle.resolve(code.data);
   });
 

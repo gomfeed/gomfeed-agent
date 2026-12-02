@@ -53,6 +53,8 @@ describe('browserLogin', () => {
     const [answer] = await seen.answers;
     expect(answer!.status).toBe(200);
     expect(answer!.body).toContain('close this tab');
+    // The same page serves the CLI and the desktop app, so it names no terminal.
+    expect(answer!.body).not.toMatch(/terminal|gomfeed login/);
   });
 
   it('refuses a callback for another sign-in and keeps waiting for the right one', async () => {

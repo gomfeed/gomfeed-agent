@@ -4,3 +4,4 @@ export { ERROR_CODES, ErrorBody, ErrorCode, isErrorCode } from './errors.ts';
 export { AgentId, ArtifactId, EnrollmentId, InvitationId, ItemId, JobId, LeadId, LlmProviderId, MemberId, ReplyId, RunId, SocialAccountId, SourceId, UserId, WorkspaceId } from './ids.ts';
 export * from './agent-protocol.ts';
 export { Timestamp } from './primitives.ts';
+export * from './agent-cli-json.ts';

@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { join, resolve } from 'node:path';
 import { AgentConfig, saveConfig, saveDeviceSecret } from '../src/config.ts';
 import { MANIFEST_FILE, RELEASE_PLATFORMS, SIGNATURE_FILE, buildManifest, currentPlatform, signDetached } from '../src/integrity.ts';
+import { AgentStatusJson, AuthStatusJson, DoctorJson, ProfileStatusJson } from '@gomfeed/contracts/agent';
 import { AGENT_VERSION } from '../src/version.ts';
 import { bundleAgent } from '../scripts/package-version.ts';
 import { IDS, PROFILE, SECRET, TOKEN, err, ok, poll, startFakeHub, tempDir, testReleaseKey, waitFor, type HubHandler } from './helpers.ts';
@@ -156,6 +157,65 @@ describe('gomfeed CLI', () => {
     const missing = cli('profile', 'open', PROFILE);
     expect(missing.status).toBe(2);
     expect(missing.stderr).toMatch(/^NEED_SETUP: Google Chrome is not installed/);
+  });
+
+  it('prints status, auth status, profile status and doctor as JSON for programs that drive it', async () => {
+    const { dir: fresh, cleanup } = tempDir();
+    cleanups.push(cleanup);
+    const freshCli = (...a: string[]) => spawnSync(process.execPath, [MAIN, ...a], { encoding: 'utf8', env: { ...process.env, GOMFEED_AGENT_HOME: fresh } });
+    // Not logged in is an answer, not an error.
+    const none = freshCli('status', '--json');
+    expect(none.status, none.stderr).toBe(0);
+    expect(AgentStatusJson.parse(JSON.parse(none.stdout))).toEqual({ loggedIn: false, version: AGENT_VERSION });
+    expect(AuthStatusJson.parse(JSON.parse(freshCli('auth', 'status', '--json').stdout))).toEqual({ loggedIn: false });
+    // Errors keep the stderr CODE contract under --json.
+    expect(freshCli('profile', 'status', '--json')).toMatchObject({ status: 2, stderr: expect.stringMatching(/^NEED_SETUP: config not found/) });
+    expect(freshCli('status', 'extra', '--json')).toMatchObject({ status: 2, stderr: expect.stringMatching(/^BAD_INPUT: /) });
+
+    const { dir, env } = await enrolledHome((req) => (req.path === '/whoami' ? ok({ agentId: IDS.agent, workspaceId: IDS.workspace, minVersion: '0.1.0' }) : ok()));
+    // Async: the fake hub answers from this process, so a sync spawn would block doctor's calls.
+    const cli = (...a: string[]) =>
+      new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+        const child = spawn(process.execPath, [MAIN, ...a], { env: { ...env, GOMFEED_CHROME_PATH: join(dir, 'no-chrome') }, stdio: ['ignore', 'pipe', 'pipe'] });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.setEncoding('utf8').on('data', (d: string) => (stdout += d));
+        child.stderr.setEncoding('utf8').on('data', (d: string) => (stderr += d));
+        child.on('close', (status) => done({ status, stdout, stderr }));
+      });
+
+    const status = AgentStatusJson.parse(JSON.parse((await cli('status', '--json')).stdout));
+    expect(status).toEqual({
+      loggedIn: true,
+      version: AGENT_VERSION,
+      agentId: IDS.agent,
+      workspaceId: IDS.workspace,
+      hubUrl: expect.any(String),
+      running: false,
+      pid: null,
+      writes: false,
+      dataDir: dir,
+      logsDir: join(dir, 'logs'),
+      profiles: [{ name: PROFILE, chromeProfile: false }],
+      pending: 0,
+    });
+    const auth = AuthStatusJson.parse(JSON.parse((await cli('auth', 'status', '--json')).stdout));
+    expect(auth).toMatchObject({ loggedIn: true, agentId: IDS.agent, profiles: [PROFILE], credentialsError: null });
+
+    // A profile without an open window: login unknown, never ✗.
+    const profiles = await cli('profile', 'status', '--json');
+    expect(profiles.status, profiles.stderr).toBe(0);
+    expect(ProfileStatusJson.parse(JSON.parse(profiles.stdout))).toEqual({ profiles: [{ name: PROFILE, windowOpen: false, networks: null }] });
+    expect((await cli('profile', 'status', 'Nobody', '--json')).stderr).toMatch(/^BAD_INPUT: .*is not one of this agent's profiles/);
+    expect((await cli('profile', 'open', PROFILE, '--json')).status).toBe(2);
+
+    // Chrome is missing, so a check fails: exit 1 as without --json, and stdout is still one JSON object.
+    const doctor = await cli('doctor', '--json');
+    expect(doctor.status).toBe(1);
+    const report = DoctorJson.parse(JSON.parse(doctor.stdout));
+    expect(report.checks.find((c) => c.name === 'chrome')).toMatchObject({ status: 'fail' });
+    expect(report.checks.find((c) => c.name === 'credentials')).toMatchObject({ status: 'ok' });
+    expect(report.profiles).toEqual([{ name: PROFILE, windowOpen: false, networks: null }]);
   });
 
   it('refuses a second agent on the same data dir', async () => {

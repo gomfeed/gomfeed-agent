@@ -8,6 +8,7 @@ import { defaultGomfeedUrl } from '../integrity.ts';
 import type { AgentPaths } from '../paths.ts';
 import { AGENT_VERSION } from '../version.ts';
 import { lockHolder } from '../instance-lock.ts';
+import type { AuthStatusJson } from '@gomfeed/contracts/agent';
 import { args, quoteName, readSecret, USAGE } from './shared.ts';
 import { browserLogin, type BrowserLoginDeps } from './browser-login.ts';
 import { stopForLogout } from './daemon.ts';
@@ -93,21 +94,31 @@ export function printLoggedIn(config: AgentConfig): void {
 }
 
 export async function cmdAuth(argv: string[], paths: AgentPaths): Promise<void> {
-  const { positionals } = args(argv, {});
+  const { values, positionals } = args(argv, { json: { type: 'boolean' } });
   const [action] = positionals;
-  if ((action !== 'status' && action !== 'logout') || positionals.length !== 1) throw new AgentError('BAD_INPUT', 'expected: auth status|logout', USAGE);
+  if ((action !== 'status' && action !== 'logout') || positionals.length !== 1 || (action === 'logout' && values.json)) {
+    throw new AgentError('BAD_INPUT', 'expected: auth status [--json] | auth logout', USAGE);
+  }
   if (action === 'status') {
     if (!configExists(paths.configFile)) {
-      console.log('not logged in: run `gomfeed login`');
+      if (values.json) console.log(JSON.stringify({ loggedIn: false } satisfies AuthStatusJson));
+      else console.log('not logged in: run `gomfeed login`');
       return;
     }
     const config = loadConfig(paths.configFile);
-    let credentials = 'readable';
+    let credentialsError: string | null = null;
     try {
       loadDeviceSecret(paths.credentialsFile);
     } catch (err) {
-      credentials = `unusable (${errorMessage(err)}); run \`gomfeed login --force\``;
+      credentialsError = errorMessage(err);
     }
+    if (values.json) {
+      console.log(
+        JSON.stringify({ loggedIn: true, agentId: config.agentId, workspaceId: config.workspaceId, url: config.hubUrl, profiles: config.profiles, credentialsError } satisfies AuthStatusJson),
+      );
+      return;
+    }
+    const credentials = credentialsError === null ? 'readable' : `unusable (${credentialsError}); run \`gomfeed login --force\``;
     console.log(`agent        ${config.agentId}`);
     console.log(`workspace    ${config.workspaceId}`);
     console.log(`url          ${config.hubUrl}`);

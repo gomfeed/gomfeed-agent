@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { profileDir } from '../src/browser/chrome.ts';
 import { AgentConfig, saveConfig, saveDeviceSecret } from '../src/config.ts';
-import { loggedInNetworks, runDoctor, type DoctorDeps } from '../src/doctor.ts';
+import { doctorReport, loggedInNetworks, profileLogins, runDoctor, type DoctorDeps } from '../src/doctor.ts';
 import { resolvePaths } from '../src/paths.ts';
 import { IDS, PROFILE, SECRET, err, ok, startFakeHub, tempDir, testPaths, testReleaseKey, writeSignedVersion, type HubHandler } from './helpers.ts';
 
@@ -115,6 +115,29 @@ describe('doctor', () => {
     expect(none.find((c) => c.name === `profile ${PROFILE} login`)).toMatchObject({ status: 'warn', detail: expect.stringContaining('not logged in') });
     const broken = await runDoctor({ paths, version: '0.1.0', ...chrome, windowCookies: async () => Promise.reject(new Error('socket hang up')) });
     expect(broken.find((c) => c.name === `profile ${PROFILE} login`)).toMatchObject({ status: 'warn', detail: expect.stringContaining('socket hang up') });
+  });
+
+  it('reports each profile\'s login state beside the checks, and the light poll reads only open windows', async () => {
+    const { hub, paths } = await setup((req) => (req.path === '/whoami' ? whoami() : ok()));
+    await openWindow(profileDir(paths.browsersDir, PROFILE));
+    mkdirSync(profileDir(paths.browsersDir, 'Closed'), { recursive: true });
+    const windowCookies = async () => [{ name: 'reddit_session', domain: '.reddit.com' }];
+    const report = await doctorReport({ paths, version: '0.1.0', ...chrome, windowCookies });
+    expect(report.profiles.map(({ name, windowOpen, networks }) => ({ name, windowOpen, networks }))).toEqual([
+      { name: PROFILE, windowOpen: true, networks: ['Reddit'] },
+      { name: 'Spare', windowOpen: false, networks: null },
+      { name: 'Closed', windowOpen: false, networks: null },
+    ]);
+    const before = hub.requests.length;
+    expect(await profileLogins({ paths, windowCookies }, [PROFILE, 'Closed'])).toEqual([
+      { name: PROFILE, windowOpen: true, networks: ['Reddit'] },
+      { name: 'Closed', windowOpen: false, networks: null },
+    ]);
+    // An open window it cannot read is unknown too, with the reason kept.
+    expect(await profileLogins({ paths, windowCookies: async () => Promise.reject(new Error('socket hang up')) }, [PROFILE])).toEqual([
+      { name: PROFILE, windowOpen: true, networks: null, readError: 'socket hang up' },
+    ]);
+    expect(hub.requests.length).toBe(before);
   });
 
   it('says when a job is using a profile', async () => {
