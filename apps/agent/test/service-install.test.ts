@@ -78,13 +78,13 @@ describe('service files', () => {
   });
 
   it('a Scheduled Task at logon for the current user that runs the launcher', () => {
-    const win: ServiceSpec = { ...spec, program: 'C:\\Users\\me\\AppData\\Roaming\\gomfeed-agent\\launcher.exe', workingDir: 'C:\\x' };
+    const win: ServiceSpec = { ...spec, program: 'C:\\Users\\me\\AppData\\Roaming\\gomfeed-agent\\launcher.exe', workingDir: 'C:\\x', args: [] };
     const xml = windowsTaskXml(win, 'me');
     expect(xml).toContain('<LogonTrigger>');
     expect(xml).toContain('<UserId>me</UserId>');
     expect(xml).toContain('<LogonType>InteractiveToken</LogonType>');
     expect(xml).toContain(`<Command>${win.program}</Command>`);
-    expect(xml).toContain('<Arguments>run</Arguments>');
+    expect(xml).not.toContain('<Arguments>');
     expect(xml).toContain('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>');
     expect(windowsTaskXml({ ...win, args: ['C:\\my dir\\main.ts', 'run'] }, 'me')).toContain('<Arguments>&quot;C:\\my dir\\main.ts&quot; run</Arguments>');
     expect(windowsTaskXml(win, 'me', false)).not.toContain('<LogonTrigger>');
@@ -108,7 +108,8 @@ describe('service files', () => {
     expect(() => serviceSpec(paths)).toThrow(/launcher not found/);
     const ok = serviceSpec(paths, { exists: () => true });
     expect(ok.program).toBe(paths.launcher);
-    expect(ok.args).toEqual(['run']);
+    // `launcher run` is a usage error: launchd and Task Scheduler start the launcher bare.
+    expect(ok.args).toEqual([]);
   });
 
   it('a Homebrew install points at the opt link, which survives brew upgrade', () => {

@@ -46,7 +46,8 @@ export function serviceSpec(paths: AgentPaths, opts: { node?: string; mainScript
   if (!exists(paths.launcher)) throw new AgentError('NEED_SETUP', `launcher not found at ${paths.launcher}`, 'install gomfeed again');
   const brew = homebrewStablePath(paths.launcher);
   const program = brew && exists(brew) ? brew : paths.launcher;
-  return { ...base, program, args: ['run'], workingDir: dirname(program) };
+  // The launcher's service mode takes no arguments; it starts `agent.mjs run` itself.
+  return { ...base, program, args: [], workingDir: dirname(program) };
 }
 
 /** `<prefix>/Cellar/gomfeed/<v>/libexec/<file>` -> `<prefix>/opt/gomfeed/libexec/<file>`; null for any other path. */
@@ -151,8 +152,7 @@ export function windowsTaskXml(spec: ServiceSpec, userId: string, autostart = tr
   <Actions Context="Author">
     <Exec>
       <Command>${xml(spec.program)}</Command>
-      <Arguments>${xml(spec.args.map(winQuote).join(' '))}</Arguments>
-      <WorkingDirectory>${xml(spec.workingDir)}</WorkingDirectory>
+${spec.args.length ? `      <Arguments>${xml(spec.args.map(winQuote).join(' '))}</Arguments>\n` : ''}      <WorkingDirectory>${xml(spec.workingDir)}</WorkingDirectory>
     </Exec>
   </Actions>
 </Task>
