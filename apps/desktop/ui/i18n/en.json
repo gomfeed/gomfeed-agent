@@ -18,7 +18,6 @@
   "app": {
     "title": "Set up Gomfeed",
     "subtitle": "A few steps to get Gomfeed running on this computer.",
-    "steps": ["Chrome", "Install", "Sign in to Gomfeed", "Social networks", "Done"],
     "working": "Checking this computer…",
     "retry": "Try again",
     "cancel": "Cancel",
@@ -27,6 +26,37 @@
     "openLogs": "View logs",
     "showLog": "Show details",
     "hideLog": "Hide details"
+  },
+  "sheet": {
+    "rows": [
+      "Google Chrome",
+      "Install Gomfeed",
+      "Sign in to Gomfeed",
+      "Sign in to social networks",
+      "Done"
+    ],
+    "hints": [
+      "Gomfeed works in Chrome",
+      "Downloads about 60 MB",
+      "Links this computer to your account",
+      "In a separate Chrome window",
+      "Last checks, then it runs"
+    ],
+    "left": "{n} left to do",
+    "progress": "{n} of 5 done to get Gomfeed running on this computer.",
+    "chromeFound": "On this computer",
+    "engineVersion": "Version {version}",
+    "linked": "Account linked",
+    "done": "Done",
+    "doing": "Working",
+    "needsAction": "Needs attention",
+    "skipped": "Skipped",
+    "running": "Running",
+    "missingAccounts": "No accounts",
+    "runningTitle": "Gomfeed is running",
+    "runningBody": "Gomfeed runs in the background and stays in the menu bar, even when you close this window.",
+    "skippedTitle": "Gomfeed is installed",
+    "skippedBody": "Social network sign-in is still missing. Open the Gomfeed menu in the menu bar, then choose Open the profile's Chrome."
   },
   "move": {
     "title": "Drag Gomfeed into Applications",
@@ -38,7 +68,7 @@
     "download": "Download Google Chrome"
   },
   "install": {
-    "title": "Install Gomfeed",
+    "updateTitle": "Update Gomfeed",
     "body": "Gomfeed downloads its background part to this computer (about 60 MB). No administrator rights needed.",
     "start": "Install",
     "update": "Update",
@@ -52,24 +82,25 @@
     "command": "brew upgrade gomfeed"
   },
   "login": {
-    "title": "Sign in to Gomfeed",
     "body": "Click Sign in. Your browser opens the Gomfeed page: sign in if asked, then click Allow.",
     "start": "Sign in",
     "waiting": "Your browser opened the Gomfeed page. Click Allow there.",
     "reopen": "Open the page again"
   },
   "networks": {
-    "title": "Sign in to social networks",
-    "body": "Click Open Chrome. In the new Chrome window, sign in to the accounts you want Gomfeed to use. Keep that Chrome window open until you see a ✓.",
+    "body": "Click Open Chrome. In the new Chrome window, sign in to the accounts you want Gomfeed to use. Keep that window open until you see Signed in.",
     "open": "Open Chrome",
     "seen": "Signed in",
     "notSeen": "Not yet",
-    "unknown": "Unknown (the Chrome window is closed)",
+    "unknown": "Unknown",
     "skip": "Skip, do it later",
-    "skipWarning": "Gomfeed cannot do any work until at least one account is signed in. You can sign in later from the Gomfeed menu > Open the profile's Chrome."
+    "skipWarning": "Gomfeed cannot do any work until at least one account is signed in. You can sign in later from the Gomfeed menu > Open the profile's Chrome.",
+    "waiting": "Waiting for you to sign in in the Chrome window…",
+    "closed": "The Chrome window is closed, so Gomfeed cannot read any account yet.",
+    "confirmSkip": "Skip anyway",
+    "back": "Go back"
   },
   "finish": {
-    "title": "Done",
     "checking": "Running the last checks…",
     "ok": "Gomfeed is running in the background. You can close this window.",
     "failed": "A check did not pass, so Gomfeed is not running yet:",

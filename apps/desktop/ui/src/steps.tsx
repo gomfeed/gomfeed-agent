@@ -1,8 +1,9 @@
-import { CheckIcon, ChevronDownIcon, CircleAlertIcon, MinusIcon, TriangleAlertIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, CircleAlertIcon, FolderIcon, MoveRightIcon, TriangleAlertIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Spinner } from '@/components/ui/spinner';
+import { cn } from '@/lib/utils';
 import { type Action, asUiError, type Bridge, type FinishResult, type ProfileLogin, type UiError, type Verdict } from './lib/bridge';
 import { errorText, useStrings } from './lib/i18n';
 
@@ -23,49 +24,92 @@ export function Working({ text }: { text: string }) {
   );
 }
 
-function StepBody({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-h2 font-semibold tracking-tight">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
 function Buttons({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center gap-2">{children}</div>;
 }
 
-export function MoveStep() {
-  const s = useStrings();
+export type Tone = 'ok' | 'warn' | 'err' | 'info' | 'off';
+const TONES: Record<Tone, string> = {
+  ok: 'bg-ok-bg text-ok',
+  warn: 'bg-warn-bg text-warn',
+  err: 'bg-err-bg text-err',
+  info: 'bg-tone-info-bg text-tone-info',
+  off: 'bg-off-bg text-off',
+};
+
+/** A status word on its tint, led by a dot of the same colour. */
+export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <StepBody title={s.move.title}>
-      <p>{s.move.body}</p>
-    </StepBody>
+    <span
+      className={cn(
+        'inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full px-2 text-xs whitespace-nowrap tabular-nums before:size-[5px] before:rounded-full before:bg-current',
+        TONES[tone],
+      )}
+    >
+      {children}
+    </span>
   );
 }
 
-export function ChromeStep({ busy, onDownload, onRetry }: { busy: Busy; onDownload: () => void; onRetry: () => void }) {
+/** The app icon, an arrow and the Applications folder: what to drag where. */
+export function MovePicture() {
+  return (
+    <div className="flex items-center justify-center gap-9 rounded-xl bg-card px-4 py-11 ring-1 ring-border ring-inset" aria-hidden>
+      <span className="flex w-28 flex-col items-center gap-2.5 text-sm font-medium">
+        <svg viewBox="0 0 1024 1024" className="size-16">
+          <path d="M280 0H744C954 0 1024 70 1024 280V744C1024 954 954 1024 744 1024H280C70 1024 0 954 0 744V280C0 70 70 0 280 0Z" fill="var(--brand)" />
+          <path d="M742 512A230 230 0 1 1 609.2 303.5" fill="none" stroke="var(--brand-on)" strokeWidth="120" strokeLinecap="round" />
+          <circle cx="512" cy="512" r="78" fill="var(--brand-on)" />
+        </svg>
+        Gomfeed
+      </span>
+      <MoveRightIcon className="mb-7 size-6 text-muted-foreground" />
+      <span className="flex w-28 flex-col items-center gap-2.5 text-sm font-medium">
+        <FolderIcon className="size-16 stroke-[1.25] text-muted-foreground" />
+        Applications
+      </span>
+    </div>
+  );
+}
+
+/** The muted note a cancelled install or login leaves beside its button: not an error. */
+function Cancelled({ show }: { show: boolean }) {
+  const s = useStrings();
+  return show ? <span className="text-sm text-muted-foreground">{s.errors.cancelled}</span> : null;
+}
+
+export function ChromeStep({ busy, blocked, onDownload, onRetry }: { busy: Busy; blocked: boolean; onDownload: () => void; onRetry: () => void }) {
   const s = useStrings();
   return (
-    <StepBody title={s.chrome.title}>
+    <>
       <p>{s.chrome.body}</p>
+      {busy === 'checking' && <Working text={s.app.working} />}
       <Buttons>
-        <Button onClick={onDownload}>{s.chrome.download}</Button>
+        <Button variant={blocked ? 'outline' : 'default'} onClick={onDownload}>
+          {s.chrome.download}
+        </Button>
         <Button variant="outline" disabled={busy !== null} onClick={onRetry}>
           {s.app.retry}
         </Button>
       </Buttons>
-    </StepBody>
+    </>
   );
 }
 
-export function InstallStep(props: { verdict: Verdict; busy: Busy; log: string[]; onInstall: () => void; onCancel: () => void }) {
+export function InstallStep(props: {
+  verdict: Verdict;
+  busy: Busy;
+  log: string[];
+  blocked: boolean;
+  cancelled: boolean;
+  onInstall: () => void;
+  onCancel: () => void;
+}) {
   const s = useStrings();
   const update = props.verdict === 'tooOld' || props.verdict === 'older';
   const installing = props.busy === 'install';
   return (
-    <StepBody title={s.install.title}>
+    <>
       <p>{update ? s.install.updateBody : s.install.body}</p>
       {installing ? (
         <>
@@ -77,14 +121,17 @@ export function InstallStep(props: { verdict: Verdict; busy: Busy; log: string[]
           </Buttons>
         </>
       ) : (
-        <Buttons>
-          <Button disabled={props.busy !== null} onClick={props.onInstall}>
-            {update ? s.install.update : s.install.start}
-          </Button>
-        </Buttons>
+        !props.blocked && (
+          <Buttons>
+            <Button disabled={props.busy !== null} onClick={props.onInstall}>
+              {update ? s.install.update : s.install.start}
+            </Button>
+            <Cancelled show={props.cancelled} />
+          </Buttons>
+        )
       )}
       {props.log.length > 0 && <LogLines lines={props.log} />}
-    </StepBody>
+    </>
   );
 }
 
@@ -94,11 +141,15 @@ function LogLines({ lines }: { lines: string[] }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
-        <ChevronDownIcon className={open ? 'rotate-180' : undefined} aria-hidden />
+        <ChevronDownIcon className={cn('transition-transform duration-200 ease-(--ease)', open && 'rotate-180')} aria-hidden />
         {open ? s.app.hideLog : s.app.showLog}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <pre className="selectable mt-2 max-h-40 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">{lines.join('\n')}</pre>
+        {/* Three whole lines: the top and bottom space is a transparent border, so scrolling never
+            shows half a line at an edge. */}
+        <pre className="selectable mt-2 max-h-[calc(1rem+4.8em)] overflow-auto rounded-lg border-y-8 border-transparent bg-card px-3 font-mono text-xs leading-[1.6] tracking-normal whitespace-pre-wrap ring-1 ring-border ring-inset [overflow-wrap:anywhere]">
+          {lines.join('\n')}
+        </pre>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -107,23 +158,32 @@ function LogLines({ lines }: { lines: string[] }) {
 export function BrewStep({ busy, onRetry }: { busy: Busy; onRetry: () => void }) {
   const s = useStrings();
   return (
-    <StepBody title={s.brew.title}>
+    <>
       <p>{s.brew.body}</p>
-      <code className="selectable rounded-lg bg-muted px-3 py-2 font-mono text-sm">{s.brew.command}</code>
+      <code className="selectable self-start rounded-lg bg-card px-3 py-2 font-mono text-sm tracking-normal ring-1 ring-border ring-inset">{s.brew.command}</code>
+      {busy === 'checking' && <Working text={s.app.working} />}
       <Buttons>
-        <Button variant="outline" disabled={busy !== null} onClick={onRetry}>
+        <Button disabled={busy !== null} onClick={onRetry}>
           {s.app.retry}
         </Button>
       </Buttons>
-    </StepBody>
+    </>
   );
 }
 
-export function LoginStep(props: { busy: Busy; waiting: boolean; onLogin: () => void; onReopen: () => void; onCancel: () => void }) {
+export function LoginStep(props: {
+  busy: Busy;
+  waiting: boolean;
+  blocked: boolean;
+  cancelled: boolean;
+  onLogin: () => void;
+  onReopen: () => void;
+  onCancel: () => void;
+}) {
   const s = useStrings();
   const loggingIn = props.busy === 'login';
   return (
-    <StepBody title={s.login.title}>
+    <>
       <p>{s.login.body}</p>
       {loggingIn ? (
         <>
@@ -138,13 +198,16 @@ export function LoginStep(props: { busy: Busy; waiting: boolean; onLogin: () => 
           </Buttons>
         </>
       ) : (
-        <Buttons>
-          <Button disabled={props.busy !== null} onClick={props.onLogin}>
-            {s.login.start}
-          </Button>
-        </Buttons>
+        !props.blocked && (
+          <Buttons>
+            <Button disabled={props.busy !== null} onClick={props.onLogin}>
+              {s.login.start}
+            </Button>
+            <Cancelled show={props.cancelled} />
+          </Buttons>
+        )
       )}
-    </StepBody>
+    </>
   );
 }
 
@@ -152,6 +215,7 @@ export function NetworksStep(props: {
   bridge: Bridge;
   initial: ProfileLogin | null;
   busy: Busy;
+  blocked: boolean;
   onError: (e: UiError) => void;
   onContinue: () => void;
   onSkip: () => void;
@@ -188,71 +252,76 @@ export function NetworksStep(props: {
     }
   };
 
+  if (skipping) {
+    return (
+      <div className="flex flex-col gap-2.5 rounded-lg bg-warn-bg p-3">
+        <p className="flex items-start gap-2 text-warn">
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {s.networks.skipWarning}
+        </p>
+        <Buttons>
+          <Button variant="outline" disabled={props.busy !== null} onClick={props.onSkip}>
+            {s.networks.confirmSkip}
+          </Button>
+          <Button variant="ghost" onClick={() => setSkipping(false)}>
+            {s.networks.back}
+          </Button>
+        </Buttons>
+      </div>
+    );
+  }
+
+  // null: the window is closed or unreadable; an empty list: open, but no account seen yet.
   const seen = login?.networks ?? null;
+  const any = !!seen?.length;
   return (
-    <StepBody title={s.networks.title}>
+    <>
       <p>{s.networks.body}</p>
-      <Buttons>
-        <Button disabled={opening || props.busy !== null} onClick={() => void open()}>
-          {opening && <Spinner data-icon="inline-start" />}
-          {s.networks.open}
-        </Button>
-      </Buttons>
-      <ul className="flex flex-col gap-1.5" aria-live="polite">
+      <ul className="grid grid-cols-2 gap-x-7 border-y border-border py-1" aria-live="polite">
         {NETWORKS.map((name) => {
           const ok = seen?.includes(name) ?? false;
           return (
-            <li key={name} className="flex items-center gap-2">
-              {ok ? <CheckIcon className="size-4 text-ok" aria-hidden /> : <MinusIcon className="size-4 text-subtle" aria-hidden />}
-              <span className="w-24 font-medium">{name}</span>
-              <span className={ok ? 'text-ok' : 'text-muted-foreground'}>
-                {ok ? s.networks.seen : seen === null ? s.networks.unknown : s.networks.notSeen}
-              </span>
+            <li key={name} className="flex h-7 items-center justify-between gap-2 font-medium">
+              <span>{name}</span>
+              <Pill tone={ok ? 'ok' : 'off'}>{ok ? s.networks.seen : seen === null ? s.networks.unknown : s.networks.notSeen}</Pill>
             </li>
           );
         })}
       </ul>
+      {seen === null ? <p className="text-sm text-muted-foreground">{s.networks.closed}</p> : !any && <Working text={s.networks.waiting} />}
       <Buttons>
-        <Button disabled={!seen?.length || props.busy !== null} onClick={props.onContinue}>
+        <Button variant={seen === null && !props.blocked ? 'default' : 'outline'} disabled={opening || props.busy !== null} onClick={() => void open()}>
+          {opening && <Spinner data-icon="inline-start" />}
+          {s.networks.open}
+        </Button>
+        <Button variant={any && !props.blocked ? 'default' : 'outline'} disabled={!any || props.busy !== null} onClick={props.onContinue}>
           {s.app.continue}
         </Button>
-        <Button variant="ghost" disabled={props.busy !== null} onClick={() => setSkipping(true)}>
+        <Button variant="ghost" className="ml-auto" disabled={props.busy !== null} onClick={() => setSkipping(true)}>
           {s.networks.skip}
         </Button>
       </Buttons>
-      {skipping && (
-        <div className="flex flex-col gap-2 rounded-lg bg-warn-bg p-3 text-warn">
-          <p>{s.networks.skipWarning}</p>
-          <Buttons>
-            <Button variant="outline" size="sm" onClick={props.onSkip}>
-              {s.app.continue}
-            </Button>
-          </Buttons>
-        </div>
-      )}
-    </StepBody>
+    </>
   );
 }
 
-export function FinishStep(props: { busy: Busy; result: FinishResult | null; onRetry: () => void; onClose: () => void }) {
+export function FinishStep(props: {
+  busy: Busy;
+  result: FinishResult | null;
+  blocked: boolean;
+  onRetry: () => void;
+  onOpenHub: () => void;
+  onClose: () => void;
+}) {
   const s = useStrings();
   const { result } = props;
-  if (props.busy === 'finish' || !result) {
-    return (
-      <StepBody title={s.finish.title}>
-        <Working text={s.finish.checking} />
-      </StepBody>
-    );
-  }
+  if (props.busy === 'finish' || !result) return props.blocked ? null : <Working text={s.finish.checking} />;
   const failed = result.checks.filter((c) => c.status === 'fail');
   const warned = result.checks.filter((c) => c.status === 'warn');
   return (
-    <StepBody title={s.finish.title}>
+    <>
       {result.started ? (
-        <p className="flex items-center gap-2 text-ok">
-          <CheckIcon className="size-4" aria-hidden />
-          {s.finish.ok}
-        </p>
+        <Running />
       ) : (
         <>
           <p>{s.finish.failed}</p>
@@ -261,20 +330,44 @@ export function FinishStep(props: { busy: Busy; result: FinishResult | null; onR
       )}
       {warned.length > 0 && (
         <>
-          <p className="text-muted-foreground">{s.finish.warn}</p>
+          <p className="text-sm text-muted-foreground">{s.finish.warn}</p>
           <CheckList checks={warned} />
         </>
       )}
-      <Buttons>
-        {result.started ? (
-          <Button onClick={props.onClose}>{s.app.close}</Button>
-        ) : (
-          <Button disabled={props.busy !== null} onClick={props.onRetry}>
-            {s.app.retry}
-          </Button>
-        )}
-      </Buttons>
-    </StepBody>
+      {result.started ? (
+        <DoneButtons onOpenHub={props.onOpenHub} onClose={props.onClose} />
+      ) : (
+        !props.blocked && (
+          <Buttons>
+            <Button disabled={props.busy !== null} onClick={props.onRetry}>
+              {s.app.retry}
+            </Button>
+          </Buttons>
+        )
+      )}
+    </>
+  );
+}
+
+function Running() {
+  const s = useStrings();
+  return (
+    <p className="flex items-start gap-2 text-ok">
+      <CheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {s.finish.ok}
+    </p>
+  );
+}
+
+function DoneButtons({ onOpenHub, onClose }: { onOpenHub: () => void; onClose: () => void }) {
+  const s = useStrings();
+  return (
+    <Buttons>
+      <Button onClick={onOpenHub}>{s.tray.openHub}</Button>
+      <Button variant="outline" onClick={onClose}>
+        {s.app.close}
+      </Button>
+    </Buttons>
   );
 }
 
@@ -298,43 +391,37 @@ function CheckList({ checks }: { checks: FinishResult['checks'] }) {
 }
 
 export function DoneStep({ onOpenHub, onClose }: { onOpenHub: () => void; onClose: () => void }) {
-  const s = useStrings();
   return (
-    <StepBody title={s.finish.title}>
-      <p className="flex items-center gap-2 text-ok">
-        <CheckIcon className="size-4" aria-hidden />
-        {s.finish.ok}
-      </p>
-      <Buttons>
-        <Button onClick={onOpenHub}>{s.tray.openHub}</Button>
-        <Button variant="outline" onClick={onClose}>
-          {s.app.close}
-        </Button>
-      </Buttons>
-    </StepBody>
+    <>
+      <Running />
+      <DoneButtons onOpenHub={onOpenHub} onClose={onClose} />
+    </>
   );
 }
 
-/** One message, one action, and the agent's own words folded under "details". */
+/** One message, its recovery as the one primary button, and the agent's own words folded under "details". */
 export function ErrorPanel({ error, busy, onAction }: { error: UiError; busy: Busy; onAction: (a: Action) => void }) {
   const s = useStrings();
   const [open, setOpen] = useState(false);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} render={<div role="alert" />} className="flex flex-col gap-2 rounded-lg bg-err-bg p-3">
+    <Collapsible open={open} onOpenChange={setOpen} render={<div role="alert" />} className="flex flex-col gap-2.5 rounded-lg bg-err-bg p-3">
       <p className="flex items-start gap-2 text-err">
         <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
         {errorText(s, error.key)}
       </p>
       <Buttons>
-        <Button variant="outline" size="sm" disabled={busy !== null && busy !== 'checking'} onClick={() => onAction(error.action)}>
+        <Button disabled={busy !== null && busy !== 'checking'} onClick={() => onAction(error.action)}>
           {s.actions[error.action]}
         </Button>
         {error.detail && (
-          <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>{open ? s.app.hideLog : s.app.showLog}</CollapsibleTrigger>
+          <CollapsibleTrigger render={<Button variant="ghost" />}>
+            <ChevronDownIcon className={cn('transition-transform duration-200 ease-(--ease)', open && 'rotate-180')} aria-hidden />
+            {open ? s.app.hideLog : s.app.showLog}
+          </CollapsibleTrigger>
         )}
       </Buttons>
       <CollapsibleContent>
-        <pre className="selectable font-mono text-xs whitespace-pre-wrap text-muted-foreground">{error.detail}</pre>
+        <pre className="selectable font-mono text-xs leading-[1.6] tracking-normal whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{error.detail}</pre>
       </CollapsibleContent>
     </Collapsible>
   );

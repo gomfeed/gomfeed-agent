@@ -114,7 +114,9 @@
   --ok-bg: rgb(74 222 128 / 0.15);
   --warn: #facc15;
   --warn-bg: rgb(250 204 21 / 0.15);
-  --err: #f87171;
+  /* Lighter than the web's #f87171, which is 3.85:1 on --err-bg: this one is 5.6:1. The web keeps
+     its value until its owner moves it too. */
+  --err: #fca5a5;
   --err-bg: rgb(248 113 113 / 0.15);
   --tone-info: #93c5fd;
   --tone-info-bg: rgb(96 165 250 / 0.17);

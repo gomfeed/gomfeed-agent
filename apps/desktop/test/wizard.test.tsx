@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import en from '../ui/i18n/en.json';
 import vi_ from '../ui/i18n/vi.json';
-import type { Bridge, FinishResult, ProfileLogin, WizardState } from '../ui/src/lib/bridge';
-import { guessLang } from '../ui/src/lib/i18n';
+import type { Bridge, FinishResult, ProfileLogin, Step, WizardState } from '../ui/src/lib/bridge';
+import { fill, guessLang } from '../ui/src/lib/i18n';
 import { NETWORKS_POLL_MS } from '../ui/src/steps';
 import { Wizard } from '../ui/src/wizard';
 
@@ -71,6 +71,13 @@ describe('strings', () => {
     expect(guessLang('en-US')).toBe('en');
     expect(guessLang(undefined)).toBe('en');
   });
+
+  it('both languages name and hint all five rows', () => {
+    for (const lang of [en, vi_]) {
+      expect(lang.sheet.rows).toHaveLength(5);
+      expect(lang.sheet.hints).toHaveLength(5);
+    }
+  });
 });
 
 describe('wizard', () => {
@@ -87,7 +94,7 @@ describe('wizard', () => {
     expect(await screen.findByText('downloading gomfeed 0.2.0')).toBeTruthy();
 
     await act(async () => finishInstall());
-    expect(await screen.findByRole('heading', { name: en.login.title })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: en.sheet.rows[2] })).toBeTruthy();
     expect(bridge.installEngine).toHaveBeenCalledOnce();
   });
 
@@ -163,9 +170,7 @@ describe('wizard', () => {
     render(<Wizard bridge={bridge} />);
     fireEvent.click(await screen.findByRole('button', { name: en.networks.skip }));
     expect(screen.getByText(en.networks.skipWarning)).toBeTruthy();
-    const confirm = screen.getAllByRole('button', { name: en.app.continue }).at(-1);
-    if (!confirm) throw new Error('no confirm button');
-    fireEvent.click(confirm);
+    fireEvent.click(screen.getByRole('button', { name: en.networks.confirmSkip }));
     await waitFor(() => expect(bridge.wizardState).toHaveBeenLastCalledWith(true));
   });
 
@@ -207,5 +212,135 @@ describe('wizard', () => {
     const before = vi.mocked(bridge.wizardState).mock.calls.length;
     await act(async () => fire('wizard-shown'));
     expect(vi.mocked(bridge.wizardState).mock.calls.length).toBe(before + 1);
+  });
+});
+
+/** The sheet's rows: the open one, and how many are done. */
+function sheet() {
+  const rows = [...screen.getByRole('list', { name: en.app.title }).children];
+  return {
+    open: rows.findIndex((r) => r.getAttribute('aria-current') === 'step'),
+    done: rows.filter((r) => r.getAttribute('data-state') === 'done').length,
+  };
+}
+
+describe('checklist', () => {
+  const cases: [Step, number, number][] = [
+    ['chrome', 0, 0],
+    ['install', 1, 1],
+    ['brewUpgrade', 1, 1],
+    ['login', 2, 2],
+    ['networks', 3, 3],
+    ['finish', 4, 4],
+    ['done', 4, 4],
+  ];
+  it.each(cases)('on %s, row %i is open and the rows before it are done', async (step, open, done) => {
+    const { bridge } = fakeBridge([state({ step, verdict: step === 'chrome' || step === 'install' ? 'missing' : 'current' })], {
+      // The last check stays pending, so the finish row is still in progress.
+      finish: vi.fn(() => new Promise<FinishResult>(() => {})),
+    });
+    render(<Wizard bridge={bridge} />);
+    await waitFor(() => expect(sheet().open).toBe(open));
+    expect(sheet().done).toBe(done);
+  });
+
+  it('counts what is left, and what is done', async () => {
+    const { bridge } = fakeBridge([state({ step: 'login', verdict: 'current', engineVersion: '0.1.3' })]);
+    render(<Wizard bridge={bridge} />);
+    expect(await screen.findByRole('heading', { level: 1, name: fill(en.sheet.left, { n: 3 }) })).toBeTruthy();
+    expect(screen.getByText(fill(en.sheet.progress, { n: 2 }))).toBeTruthy();
+    expect(screen.getByText(fill(en.sheet.engineVersion, { version: '0.1.3' }))).toBeTruthy();
+    expect(screen.getByText(en.sheet.chromeFound)).toBeTruthy();
+  });
+
+  it('says "checking" until the first state arrives, then the first count', async () => {
+    let answer!: (w: WizardState) => void;
+    const { bridge } = fakeBridge([state({ step: 'install' })], { wizardState: vi.fn(() => new Promise<WizardState>((r) => (answer = r))) });
+    render(<Wizard bridge={bridge} />);
+    expect(screen.getByRole('heading', { level: 1, name: en.app.working })).toBeTruthy();
+    await act(async () => answer(state({ step: 'install' })));
+    expect(screen.getByRole('heading', { level: 1, name: fill(en.sheet.left, { n: 4 }) })).toBeTruthy();
+    expect(screen.getByText(fill(en.sheet.progress, { n: 1 }))).toBeTruthy();
+  });
+
+  it('heads a finished setup as running', async () => {
+    const { bridge } = fakeBridge([state({ step: 'done', verdict: 'current', running: true })]);
+    render(<Wizard bridge={bridge} />);
+    expect(await screen.findByRole('heading', { level: 1, name: en.sheet.runningTitle })).toBeTruthy();
+    expect(screen.getByText(en.sheet.running)).toBeTruthy();
+  });
+
+  it('heads a setup that skipped the networks as installed, with the networks row marked skipped', async () => {
+    const networks = state({ step: 'networks', verdict: 'current', profileLogin: { name: 'Default', windowOpen: false, networks: null } });
+    const { bridge } = fakeBridge([networks, state({ step: 'done', verdict: 'current', profileLogin: { name: 'Default', windowOpen: true, networks: [] } })]);
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.networks.skip }));
+    fireEvent.click(screen.getByRole('button', { name: en.networks.confirmSkip }));
+    expect(await screen.findByRole('heading', { level: 1, name: en.sheet.skippedTitle })).toBeTruthy();
+    expect(screen.getByText(en.sheet.skipped)).toBeTruthy();
+    expect(screen.getByText(en.sheet.missingAccounts)).toBeTruthy();
+  });
+
+  it('a cancelled install goes back to its button with a quiet note, no alert', async () => {
+    const { bridge } = fakeBridge([state({ step: 'install' })], {
+      installEngine: vi.fn(async () => {
+        throw { code: 'INSTALL_FAILED', key: 'cancelled', action: 'retry', detail: '' };
+      }),
+    });
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.install.start }));
+    expect(await screen.findByText(en.errors.cancelled)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: en.install.start })).toBeTruthy();
+  });
+
+  it('an error makes its recovery the one primary button of the row', async () => {
+    const { bridge } = fakeBridge([state({ step: 'install' })], {
+      installEngine: vi.fn(async () => {
+        throw { code: 'INSTALL_FAILED', key: 'download', action: 'retry', detail: 'curl: (6)' };
+      }),
+    });
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.install.start }));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: en.install.start })).toBeNull();
+    expect(screen.getByRole('button', { name: en.actions.retry }).dataset.variant).toBe('default');
+    expect(screen.getByText(en.sheet.needsAction)).toBeTruthy();
+  });
+
+  it('while Chrome is open with no account yet, it waits and "Open Chrome" steps back to outline', async () => {
+    const open = state({ step: 'networks', verdict: 'current', profileLogin: { name: 'Default', windowOpen: true, networks: [] } });
+    const { bridge } = fakeBridge([open]);
+    render(<Wizard bridge={bridge} />);
+    expect(await screen.findByText(en.networks.waiting)).toBeTruthy();
+    expect(screen.getByRole('button', { name: en.networks.open }).dataset.variant).toBe('outline');
+    expect(screen.getAllByText(en.networks.notSeen)).toHaveLength(5);
+  });
+
+  it('while the Chrome window is closed, "Open Chrome" is the primary button', async () => {
+    const closed = state({ step: 'networks', verdict: 'current', profileLogin: { name: 'Default', windowOpen: false, networks: null } });
+    const { bridge } = fakeBridge([closed]);
+    render(<Wizard bridge={bridge} />);
+    expect((await screen.findByRole('button', { name: en.networks.open })).dataset.variant).toBe('default');
+    expect(screen.getByText(en.networks.closed)).toBeTruthy();
+    expect(screen.queryByText(en.networks.waiting)).toBeNull();
+  });
+
+  it('"Go back" leaves the skip warning and shows the accounts again', async () => {
+    const { bridge } = fakeBridge([state({ step: 'networks', verdict: 'current' })]);
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.networks.skip }));
+    expect(screen.queryByRole('button', { name: en.networks.open })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: en.networks.back }));
+    expect(screen.queryByText(en.networks.skipWarning)).toBeNull();
+    expect(screen.getByRole('button', { name: en.networks.open })).toBeTruthy();
+    expect(bridge.wizardState).toHaveBeenLastCalledWith(false);
+  });
+
+  it('puts the focus on the open row\'s first working button', async () => {
+    const { bridge } = fakeBridge([state({ step: 'login', verdict: 'current' })]);
+    render(<Wizard bridge={bridge} />);
+    const start = await screen.findByRole('button', { name: en.login.start });
+    await waitFor(() => expect(document.activeElement).toBe(start));
   });
 });

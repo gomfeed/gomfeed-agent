@@ -18,3 +18,8 @@ export const useStrings = () => useContext(StringsContext);
 export function errorText(s: Strings, key: string): string {
   return (s.errors as Record<string, string>)[key] ?? s.errors.internal;
 }
+
+/** A string with `{name}` holes, filled from `vars`. */
+export function fill(text: string, vars: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (hole, name: string) => (name in vars ? String(vars[name]) : hole));
+}
