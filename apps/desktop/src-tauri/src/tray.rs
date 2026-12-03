@@ -45,7 +45,9 @@ fn build_menu(handle: &AppHandle, app: &App, snap: Option<&Snapshot>) -> tauri::
         handle,
         "status",
         format!("Gomfeed: {}", t(state_key(tray_state))),
-        false,
+        // Enabled so the OS draws the menu's only statement of Gomfeed's condition at full contrast; it
+        // opens the window where that condition is fixed.
+        true,
         None::<&str>,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(handle)?)?;
@@ -187,7 +189,7 @@ fn on_menu(handle: &AppHandle, event: MenuEvent) {
     let app = handle.state::<Arc<App>>().inner().clone();
     let id = event.id().as_ref().to_string();
     match id.as_str() {
-        "wizard" => show_wizard(handle),
+        "status" | "wizard" => show_wizard(handle),
         "hub" => {
             if let Some(url) = app.hub_url() {
                 app::open_url(&url);
