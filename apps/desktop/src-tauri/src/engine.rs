@@ -7,9 +7,9 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The first engine whose CLI prints `--json` for status, doctor and profile status: 0.1.1, the last
+/// The first engine whose CLI prints `--json` for status, doctor and profile status: 0.1.2, the last
 /// release before it, has none. The release workflow refuses to build the app for a lower version.
-pub const MIN_ENGINE: &str = "0.1.2";
+pub const MIN_ENGINE: &str = "0.1.3";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
