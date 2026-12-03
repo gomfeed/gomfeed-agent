@@ -28,10 +28,11 @@ async function setup(hubHandler: HubHandler) {
 }
 
 /** A stand-in for a Chrome window open on `userDataDir`: its port file and `/json/version`. */
-async function openWindow(userDataDir: string): Promise<string> {
+async function openWindow(userDataDir: string, pages?: string[]): Promise<string> {
   const server: Server = createServer((req, res) => {
-    res.writeHead(req.url === '/json/version' ? 200 : 404, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1/devtools/browser/abc` }));
+    const list = req.url === '/json/list' && pages;
+    res.writeHead(req.url === '/json/version' || list ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(list ? pages.map((type) => ({ type })) : { webSocketDebuggerUrl: `ws://127.0.0.1/devtools/browser/abc` }));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   cleanups.push(() => new Promise((r) => server.close(r)));
@@ -87,6 +88,23 @@ describe('doctor', () => {
     expect(detail('install')).toMatch(/running from source/);
     // whoami has no side effects: the doctor never polls, so it cannot lease a job.
     expect(hub.requests.some((r) => r.path === '/poll')).toBe(false);
+  });
+
+  it('reports a Chrome left running with every window closed as closed, without reading its cookies', async () => {
+    const { paths } = await setup((req) => (req.path === '/whoami' ? whoami() : ok()));
+    await openWindow(profileDir(paths.browsersDir, PROFILE), ['service_worker']);
+    let read = false;
+    const checks = await runDoctor({
+      paths,
+      version: '0.1.0',
+      ...chrome,
+      windowCookies: async () => {
+        read = true;
+        return [];
+      },
+    });
+    expect(checks.find((c) => c.name === `profile ${PROFILE} login`)).toMatchObject({ status: 'ok', detail: expect.stringMatching(/^unknown while its window is closed/) });
+    expect(read).toBe(false);
   });
 
   it('fails without Chrome, and warns for an open window logged in nowhere or one it cannot read', async () => {

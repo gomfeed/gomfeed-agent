@@ -332,6 +332,43 @@ describe('openSession', () => {
     expect(existsSync(join(d, 'Work 1.lock'))).toBe(false);
   });
 
+  it('opens a window in a member\'s Chrome left running with none, before attaching, and only then', async () => {
+    const d = dir();
+    writePort(join(d, 'Work 1'));
+    let pages: string[] = [];
+    const fetchList: FetchFn = async (url) => {
+      if (url.endsWith('/json/list')) return { ok: true, json: async () => pages.map((type) => ({ type })) };
+      return fakeFetch(() => true)(url, { signal: AbortSignal.timeout(1_000) });
+    };
+    const opened: string[] = [];
+    const steps: string[] = [];
+    const open = async () => {
+      const b = fakeBrowser();
+      const session = await openSession({
+        browsersDir: d,
+        profile: 'Work 1',
+        chromePath: '/chrome',
+        fetch: fetchList,
+        openTab: async (endpoint, url) => {
+          steps.push('openTab');
+          opened.push(`${endpoint} ${url}`);
+        },
+        connect: async () => {
+          steps.push('connect');
+          return b.browser;
+        },
+      });
+      await session.end();
+    };
+    pages = ['service_worker'];
+    await open();
+    expect(opened).toEqual(['http://127.0.0.1:41234 about:blank']);
+    expect(steps).toEqual(['openTab', 'connect']);
+    pages = ['page', 'service_worker'];
+    await open();
+    expect(opened).toHaveLength(1);
+  });
+
   it('closes a Chrome that an earlier run started but never closed', async () => {
     const d = dir();
     writePort(join(d, 'Work 1'));

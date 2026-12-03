@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 import { errorMessage } from './agent-error.ts';
 import { loadConfig, loadDeviceSecret, type AgentConfig } from './config.ts';
 import { createHubClient, isUnauthorized, type HubClient } from './hub-client.ts';
-import { findChrome, liveEndpoint, profileDir, type FetchFn } from './browser/chrome.ts';
+import { findChrome, hasWindow, liveEndpoint, profileDir, type FetchFn } from './browser/chrome.ts';
 import { currentPlatform, releaseBaseUrl, releaseKeys, verifyTree } from './integrity.ts';
 import type { AgentPaths } from './paths.ts';
 import { readLauncherState, unackedRollback } from './self-update.ts';
@@ -126,7 +126,8 @@ async function checkProfile(deps: DoctorDeps, doFetch: typeof fetch, name: strin
   const holder = lockHolder(browsersDir, name);
   const checks: Check[] = [{ name: `profile ${name}`, status: 'ok', detail: `${dir}${holder ? `; a job is using it now (pid ${holder})` : ''}` }];
   const endpoint = await liveEndpoint(dir, doFetch as unknown as FetchFn);
-  if (!endpoint) {
+  // A Chrome running with every window closed has no cookies to read; the next job opens a window in it.
+  if (!endpoint || !(await hasWindow(endpoint, doFetch as unknown as FetchFn))) {
     checks.push({ name: `profile ${name} login`, status: 'ok', detail: `unknown while its window is closed; run ${open} to check or log in` });
     return checks;
   }

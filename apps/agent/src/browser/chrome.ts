@@ -105,6 +105,23 @@ export async function liveEndpoint(userDataDir: string, fetchFn: FetchFn = fetch
   }
 }
 
+/**
+ * Whether the Chrome at `endpoint` shows a window. On macOS closing the last window leaves Chrome running
+ * with its debugging port open, but CDP then reports no default context: reading cookies or attaching
+ * Playwright fails with "Browser context management is not supported" until a window opens again.
+ * True when the answer cannot be read, so only a Chrome known to be windowless counts.
+ */
+export async function hasWindow(endpoint: string, fetchFn: FetchFn = fetch as FetchFn): Promise<boolean> {
+  try {
+    const res = await fetchFn(`${endpoint}/json/list`, { signal: AbortSignal.timeout(1_500) });
+    if (!res.ok) return true;
+    const targets = await res.json();
+    return !Array.isArray(targets) || targets.some((t) => (t as { type?: unknown }).type === 'page');
+  } catch {
+    return true;
+  }
+}
+
 export const isAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -348,6 +365,8 @@ export interface OpenSessionOptions<B extends CdpBrowser> {
   /** How long an owned Chrome gets to exit after `Browser.close` before it is killed. */
   closeGraceMs?: number;
   onSpawn?: (child: ChildProcess) => void;
+  /** Opens a tab on a running Chrome; a Chrome left without a window gets one before the attach. */
+  openTab?: (endpoint: string, url: string) => Promise<void>;
 }
 
 /**
@@ -365,6 +384,7 @@ export async function openSession<B extends CdpBrowser>(o: OpenSessionOptions<B>
     let endpoint = await findEndpoint(userDataDir, o.profile, { fetch: o.fetch, holds: o.holds, waitMs: o.readyMs });
     // A marker without a live Chrome is what a command that died left behind.
     const owned = endpoint ? existsSync(marker) : true;
+    if (endpoint && !(await hasWindow(endpoint, o.fetch))) await (o.openTab ?? openTabOverHttp)(endpoint, 'about:blank').catch(() => {});
     if (!endpoint) {
       if (!o.chromePath) throw chromeMissing();
       // Written before the spawn: if this run dies while Chrome starts, the next run closes that Chrome.
