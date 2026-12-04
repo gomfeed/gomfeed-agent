@@ -119,6 +119,21 @@ describe('wizard', () => {
     await waitFor(() => expect(bridge.installEngine).toHaveBeenCalledTimes(2));
   });
 
+  it('a failed install folds its log under the error alone, with one details button', async () => {
+    let log: (line: string) => void = () => {};
+    const { bridge, fire } = fakeBridge([state({ step: 'install' })], {
+      installEngine: vi.fn(async () => {
+        log('Downloading gomfeed');
+        throw { code: 'INSTALL_FAILED', key: 'download', action: 'retry', detail: 'Downloading gomfeed\ncurl: (6) could not resolve host' };
+      }),
+    });
+    log = (line) => fire('install-log', line);
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.install.start }));
+    expect(await screen.findByText(en.errors.download)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: en.app.showLog })).toHaveLength(1);
+  });
+
   it('a login error offers to sign in again', async () => {
     const { bridge } = fakeBridge([state({ step: 'login', verdict: 'current' })], {
       login: vi.fn(async () => {

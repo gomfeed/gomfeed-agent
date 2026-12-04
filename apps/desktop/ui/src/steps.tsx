@@ -130,7 +130,8 @@ export function InstallStep(props: {
           </Buttons>
         )
       )}
-      {props.log.length > 0 && <LogLines lines={props.log} />}
+      {/* A failed install's error panel folds the log's last lines under its own details. */}
+      {props.log.length > 0 && !props.blocked && <LogLines lines={props.log} />}
     </>
   );
 }
