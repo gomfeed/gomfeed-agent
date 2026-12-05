@@ -729,8 +729,10 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
       # The app calls an engine older than MIN_ENGINE too old and reinstalls it, so a release below it would
-      # leave the setup window installing the same engine forever.
+      # leave the setup window installing the same engine forever. The agent's version code needs the
+      # installed workspace packages.
       - name: engine floor
         run: |
           set -euo pipefail
@@ -745,7 +747,6 @@ jobs:
               process.exit(1);
             }
           ' "$VERSION" "$floor"
-      - run: pnpm install --frozen-lockfile
       # No build cache: what this job builds is released.
       - name: rust toolchain
         run: |
