@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { JobResult } from '@gomfeed/contracts/agent';
@@ -97,5 +99,33 @@ describe('journal', () => {
     j.started(IDS.job2, 1);
     expect(j.writeByKey(IDS.key)?.jobId).toBe(IDS.job2);
     j.close();
+  });
+
+  // The desktop app runs `status --json` and `doctor --json` side by side, and each may open the journal.
+  it('waits for another process that holds the database instead of failing with "database is locked"', async () => {
+    const { dir, cleanup } = tempDir();
+    cleanups.push(cleanup);
+    const file = join(dir, 'journal.db');
+    const holder = spawn(
+      process.execPath,
+      [
+        '-e',
+        `const { DatabaseSync } = require('node:sqlite');
+         const db = new DatabaseSync(process.argv[1]);
+         db.exec('BEGIN EXCLUSIVE; CREATE TABLE held (x)');
+         console.log('held');
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+         db.exec('COMMIT');
+         db.close();`,
+        file,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    const exited = once(holder, 'exit');
+    await once(holder.stdout, 'data');
+    const j = openJournal(file);
+    expect(j.list()).toEqual([]);
+    j.close();
+    expect((await exited)[0]).toBe(0);
   });
 });

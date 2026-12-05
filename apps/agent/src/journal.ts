@@ -113,7 +113,11 @@ const toWrite = (r: WriteRow): WriteRecord => ({
 export function openJournal(file: string): Journal {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
+  // Several processes open the journal at once (the agent, and `status --json` from the desktop app, which
+  // polls it): wait for another one's lock instead of failing at once with "database is locked". First,
+  // because switching to WAL already takes a lock.
   db.exec(`
+    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS job_attempts (
