@@ -318,7 +318,10 @@ jobs:
           --out "$RUNNER_TEMP/tree/$VERSION"
       - name: rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$TARGET"
+      # Static C runtime on Windows: a fresh install has no Visual C++ redistributable (build.rs enforces it).
       - name: launcher with the pinned public key
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: AGENT_LAUNCHER_KEYS_FILE="$KEYS_FILE" cargo build --manifest-path apps/agent-launcher/Cargo.toml --release --locked --target "$TARGET"
       - name: collect the binaries
         run: |

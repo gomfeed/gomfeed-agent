@@ -9,6 +9,7 @@ use std::{env, fs};
 const MAX_KEYS: usize = 2;
 
 fn main() {
+    require_static_vcruntime();
     println!("cargo:rerun-if-env-changed=AGENT_LAUNCHER_KEYS_FILE");
     let manifest_dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
@@ -64,4 +65,20 @@ fn main() {
     let out =
         PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("pinned-keys.txt");
     fs::write(&out, keys.join("\n")).expect("write pinned key list");
+}
+
+// A Windows release build links the C runtime statically: a fresh Windows install has no Visual C++
+// redistributable, and a dynamically linked gomfeed.exe stops there with "VCRUNTIME140.dll was not
+// found" before it prints a word. Debug builds (tests) may link it dynamically.
+fn require_static_vcruntime() {
+    let msvc = env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|v| v == "msvc");
+    let release = env::var("PROFILE").is_ok_and(|v| v == "release");
+    let crt_static =
+        env::var("CARGO_CFG_TARGET_FEATURE").is_ok_and(|v| v.split(',').any(|f| f == "crt-static"));
+    if msvc && release && !crt_static {
+        panic!(
+            "a Windows release build must link the C runtime statically: \
+             set RUSTFLAGS=\"-C target-feature=+crt-static\""
+        );
+    }
 }
