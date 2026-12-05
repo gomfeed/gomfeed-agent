@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Publishes one agent release to the public release bucket (Cloudflare R2 behind releases.gomfeed.com),
+# from a checkout of this repository: the release workflow's update-index job runs it once the release
+# is published, and a maintainer can run it by hand with the same release source:
+#   1. checks the release source with `release-manifest.ts verify --release`: index.json.sig verifies
+#      against the pinned keys, and <version>/ holds exactly the archives index.json lists, hashes matching;
+#   2. uploads <version>/ to RELEASE_DEST/<version>/ with `rclone copy --immutable`, cached for a year:
+#      a version folder never changes once published, and a different file under a published name is
+#      refused instead of replaced;
+#   3. uploads index.json.sig, then index.json, cached for 60 seconds. Until index.json lands, agents see
+#      the new signature with the old index, fail the check and simply try again later;
+#   4. reads index.json and one archive back through RELEASE_BASE_URL.
+# It never deletes anything: old versions stay downloadable, so an agent that missed one can still update.
+#
+# Usage: publish-release.sh [--dry-run] [--env-file FILE] [--keys FILE] <release-source>
+#   <release-source>  the `release-source` artifact of the release workflow, unpacked:
+#                     index.json, index.json.sig and <version>/agent-<version>-<platform>.tar.gz
+#   --env-file FILE   configuration (default ~/.config/gomfeed/release/r2-publish.env when it exists),
+#                     kept outside the repository; variables are listed below. Variables already in the
+#                     environment are used too, and the file overrides them
+#   --dry-run         verifies, then prints the uploads instead of doing them; rclone and the bucket
+#                     credentials need not exist
+#   --keys FILE       verify against these public keys instead of apps/agent/release/manifest-public-keys.txt;
+#                     only with --dry-run (e.g. to rehearse with a test run's key), never for a real upload
+#
+# Configuration:
+#   RELEASE_DEST      rclone remote and bucket (default r2:gomfeed-agent-releases)
+#   RELEASE_BASE_URL  public URL of the bucket, baked into release builds (default https://releases.gomfeed.com/)
+#   rclone's own variables describe the remote, e.g. for the remote `r2`:
+#     RCLONE_CONFIG_R2_TYPE=s3  RCLONE_CONFIG_R2_PROVIDER=Cloudflare
+#     RCLONE_CONFIG_R2_ACCESS_KEY_ID=...  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=...
+#     RCLONE_CONFIG_R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+#   or RCLONE_CONFIG, a configuration file holding an [r2] section.
+set -euo pipefail
+
+usage="usage: $0 [--dry-run] [--env-file FILE] [--keys FILE] <release-source>"
+log() { printf 'publish: %s\n' "$*" >&2; }
+fail() { log "$*"; exit 1; }
+bad_usage() { log "$*"; log "$usage"; exit 2; }
+
+dry_run=0
+env_file=''
+keys=''
+source_dir=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry_run=1 ;;
+    --env-file)
+      [ $# -ge 2 ] || bad_usage "--env-file needs a file"
+      env_file="$2"
+      shift
+      ;;
+    --keys)
+      [ $# -ge 2 ] || bad_usage "--keys needs a file"
+      keys="$2"
+      shift
+      ;;
+    -*) bad_usage "unknown option: $1" ;;
+    *)
+      [ -z "$source_dir" ] || bad_usage "only one release source"
+      source_dir="$1"
+      ;;
+  esac
+  shift
+done
+[ -n "$source_dir" ] || bad_usage "no release source given"
+[ -z "$keys" ] || [ "$dry_run" = 1 ] || bad_usage "--keys is only for --dry-run: a real upload verifies against the pinned keys"
+
+if [ -n "$env_file" ]; then
+  [ -r "$env_file" ] || fail "cannot read ${env_file}"
+elif [ -r "${HOME}/.config/gomfeed/release/r2-publish.env" ]; then
+  env_file="${HOME}/.config/gomfeed/release/r2-publish.env"
+fi
+if [ -n "$env_file" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  . "$env_file"
+  set +a
+fi
+
+dest="${RELEASE_DEST:-r2:gomfeed-agent-releases}"
+base_url="${RELEASE_BASE_URL:-https://releases.gomfeed.com/}"
+[[ "$dest" =~ ^[A-Za-z0-9_-]+:[A-Za-z0-9._/-]+$ ]] || fail "RELEASE_DEST must be remote:bucket[/path]"
+[[ "$base_url" =~ ^https://[^[:space:]/]+(/[^[:space:]]*)?$ ]] || fail "RELEASE_BASE_URL must be an https URL"
+dest="${dest%/}"
+base_url="${base_url%/}/"
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+command -v node >/dev/null || fail "node is not installed"
+command -v curl >/dev/null || fail "curl is not installed"
+if [ "$dry_run" = 0 ]; then
+  command -v rclone >/dev/null || fail "rclone is not installed"
+  remote="${dest%%:*}"
+  rclone listremotes | grep -qx "${remote}:" \
+    || fail "rclone has no remote '${remote}': set RCLONE_CONFIG_$(printf '%s' "$remote" | tr '[:lower:]-' '[:upper:]_')_* or RCLONE_CONFIG"
+fi
+
+[ -d "$source_dir" ] || fail "${source_dir} is not a folder"
+source_dir="$(cd "$source_dir" && pwd)"
+
+# 1. Nothing is uploaded unless the whole release checks out.
+verify=(node "${repo}/apps/agent/scripts/release-manifest.ts" verify --release "$source_dir")
+[ -z "$keys" ] || verify+=(--keys "$keys")
+"${verify[@]}" >&2 || fail "${source_dir} does not verify; nothing was uploaded"
+version="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version)' "${source_dir}/index.json")"
+# Same pattern as AgentVersion in packages/contracts/src/agent-protocol.ts.
+[[ "$version" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}(-[0-9A-Za-z.-]{1,32})?$ ]] || fail "index.json has an invalid version '${version}'"
+
+archives=()
+while IFS= read -r -d '' file; do archives+=("$(basename "$file")"); done \
+  < <(find "${source_dir}/${version}" -mindepth 1 -maxdepth 1 -type f -print0 | sort -z)
+log "release ${version}: ${#archives[@]} archives to ${dest}/${version}/, then index.json.sig and index.json"
+
+immutable='Cache-Control: public, max-age=31536000, immutable'
+short='Cache-Control: public, max-age=60'
+
+# Prints the command in a dry run, runs it otherwise.
+run() {
+  if [ "$dry_run" = 1 ]; then
+    printf 'dry run: would run:'
+    printf ' %q' "$@"
+    printf '\n'
+    return 0
+  fi
+  "$@"
+}
+
+# 2. The version folder first, so index.json never names an archive that is not there yet.
+#    --s3-no-check-bucket lets a token without bucket rights upload.
+run rclone copy --immutable --checksum --s3-no-check-bucket --retries 3 \
+  --header-upload "$immutable" --header-upload 'Content-Type: application/gzip' \
+  "${source_dir}/${version}" "${dest}/${version}" || fail "upload of ${version}/ failed; index.json was not touched"
+
+# 3. The signature, then the index it signs.
+run rclone copyto --checksum --s3-no-check-bucket --retries 3 \
+  --header-upload "$short" --header-upload 'Content-Type: application/octet-stream' \
+  "${source_dir}/index.json.sig" "${dest}/index.json.sig" || fail "upload of index.json.sig failed"
+run rclone copyto --checksum --s3-no-check-bucket --retries 3 \
+  --header-upload "$short" --header-upload 'Content-Type: application/json' \
+  "${source_dir}/index.json" "${dest}/index.json" || fail "upload of index.json failed; agents will refuse the new signature until it is uploaded"
+
+# 4. Read back through the public URL.
+first="${version}/${archives[0]}"
+if [ "$dry_run" = 1 ]; then
+  log "dry run: would check ${base_url}index.json and ${base_url}${first}"
+  log "dry run: nothing was uploaded"
+  exit 0
+fi
+size="$(curl --fail --silent --show-error --head --location --max-time 30 "${base_url}${first}" \
+  | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }')" \
+  || fail "${base_url}${first} cannot be read"
+[ "$size" = "$(wc -c <"${source_dir}/${first}" | tr -d ' ')" ] || fail "${base_url}${first} has ${size:-no} bytes, not the uploaded size"
+if curl --fail --silent --show-error --max-time 30 "${base_url}index.json" | cmp -s - "${source_dir}/index.json"; then
+  log "published ${version}: ${base_url}index.json"
+else
+  log "uploaded ${version}, but ${base_url}index.json still serves another index; the cache holds it for up to 60 s, check again then"
+fi

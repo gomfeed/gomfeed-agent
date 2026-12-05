@@ -25,7 +25,7 @@
 #
 # Output in <dir>:
 #   release/    index.json, index.json.sig and <version>/agent-<version>-<platform>.tar.gz: the self-update
-#               files, the input of deploy/agent-releases/publish.sh (the release-source artifact in CI)
+#               files, the input of packaging/agent/publish-release.sh (the release-source artifact in CI)
 #   dist/       the install archives and their SHA256SUMS.txt (the dist artifact)
 #   formula/    gomfeed.rb for the Homebrew tap
 #   downloads/  the files of the GitHub Release, with a SHA256SUMS.txt that lists them all
@@ -264,8 +264,8 @@ Built gomfeed $version from $commit in $out. Nothing is published yet. In order:
        "$downloads"/*
    A tag push also starts the release workflow; cancel that run so it does not race this release.
 2. Self-update files, from a checkout of the monorepo:
-     deploy/agent-releases/publish.sh --dry-run "$release"
-     deploy/agent-releases/publish.sh "$release"
+     packaging/agent/publish-release.sh --dry-run "$release"
+     packaging/agent/publish-release.sh "$release"
 3. Homebrew tap, once the release is public:
      git clone https://github.com/gomfeed/homebrew-tap.git <tap> && cp "$out/formula/gomfeed.rb" <tap>/Formula/gomfeed.rb
      git -C <tap> commit -am "gomfeed $version" && git -C <tap> push
