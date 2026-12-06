@@ -41,6 +41,7 @@ export const ERROR_CODES = [
   'WORKSPACE_DELETED', // the agent's workspace is deleted and may still be restored; retry later
   'INVITE_CODE_INVALID', // signup needs a valid invite code (HUB_SIGNUP=invite): missing, unknown, expired, used up and revoked look the same
   'TERMS_NOT_ACCEPTED', // signup must carry the current terms version (TERMS_VERSION_HEADER): missing and outdated look the same
+  'DAILY_LIMIT_REACHED', // a free public tool used up its calls of the day, for the caller's address or for the whole hub
 ] as const;
 
 export const ErrorCode = z.enum(ERROR_CODES);
