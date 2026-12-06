@@ -1,6 +1,6 @@
 {
   "name": "agent",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "Agent on a member's machine: runs hub jobs in a Chrome profile it manages for each agent profile",
   "type": "module",
