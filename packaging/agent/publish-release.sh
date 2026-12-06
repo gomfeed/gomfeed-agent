@@ -11,8 +11,10 @@
 #      the new signature with the old index, fail the check and simply try again later;
 #   4. reads index.json and one archive back through RELEASE_BASE_URL.
 # It never deletes anything: old versions stay downloadable, so an agent that missed one can still update.
+# With --archives-only it stops after step 2 and reads one archive back: for an older release whose
+# archives never reached the bucket, without putting its older index in place of the current one.
 #
-# Usage: publish-release.sh [--dry-run] [--env-file FILE] [--keys FILE] <release-source>
+# Usage: publish-release.sh [--dry-run] [--archives-only] [--env-file FILE] [--keys FILE] <release-source>
 #   <release-source>  the `release-source` artifact of the release workflow, unpacked:
 #                     index.json, index.json.sig and <version>/agent-<version>-<platform>.tar.gz
 #   --env-file FILE   configuration (default ~/.config/gomfeed/release/r2-publish.env when it exists),
@@ -20,6 +22,7 @@
 #                     environment are used too, and the file overrides them
 #   --dry-run         verifies, then prints the uploads instead of doing them; rclone and the bucket
 #                     credentials need not exist
+#   --archives-only   uploads only <version>/ and leaves index.json and index.json.sig as they are
 #   --keys FILE       verify against these public keys instead of apps/agent/release/manifest-public-keys.txt;
 #                     only with --dry-run (e.g. to rehearse with a test run's key), never for a real upload
 #
@@ -33,18 +36,20 @@
 #   or RCLONE_CONFIG, a configuration file holding an [r2] section.
 set -euo pipefail
 
-usage="usage: $0 [--dry-run] [--env-file FILE] [--keys FILE] <release-source>"
+usage="usage: $0 [--dry-run] [--archives-only] [--env-file FILE] [--keys FILE] <release-source>"
 log() { printf 'publish: %s\n' "$*" >&2; }
 fail() { log "$*"; exit 1; }
 bad_usage() { log "$*"; log "$usage"; exit 2; }
 
 dry_run=0
+archives_only=0
 env_file=''
 keys=''
 source_dir=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=1 ;;
+    --archives-only) archives_only=1 ;;
     --env-file)
       [ $# -ge 2 ] || bad_usage "--env-file needs a file"
       env_file="$2"
@@ -109,7 +114,12 @@ version="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileS
 archives=()
 while IFS= read -r -d '' file; do archives+=("$(basename "$file")"); done \
   < <(find "${source_dir}/${version}" -mindepth 1 -maxdepth 1 -type f -print0 | sort -z)
-log "release ${version}: ${#archives[@]} archives to ${dest}/${version}/, then index.json.sig and index.json"
+[ "${#archives[@]}" -gt 0 ] || fail "${source_dir}/${version} holds no archive"
+if [ "$archives_only" = 1 ]; then
+  log "release ${version}: ${#archives[@]} archives to ${dest}/${version}/ only; index.json and index.json.sig stay as they are"
+else
+  log "release ${version}: ${#archives[@]} archives to ${dest}/${version}/, then index.json.sig and index.json"
+fi
 
 immutable='Cache-Control: public, max-age=31536000, immutable'
 short='Cache-Control: public, max-age=60'
@@ -131,18 +141,24 @@ run rclone copy --immutable --checksum --s3-no-check-bucket --retries 3 \
   --header-upload "$immutable" --header-upload 'Content-Type: application/gzip' \
   "${source_dir}/${version}" "${dest}/${version}" || fail "upload of ${version}/ failed; index.json was not touched"
 
-# 3. The signature, then the index it signs.
-run rclone copyto --checksum --s3-no-check-bucket --retries 3 \
-  --header-upload "$short" --header-upload 'Content-Type: application/octet-stream' \
-  "${source_dir}/index.json.sig" "${dest}/index.json.sig" || fail "upload of index.json.sig failed"
-run rclone copyto --checksum --s3-no-check-bucket --retries 3 \
-  --header-upload "$short" --header-upload 'Content-Type: application/json' \
-  "${source_dir}/index.json" "${dest}/index.json" || fail "upload of index.json failed; agents will refuse the new signature until it is uploaded"
+# 3. The signature, then the index it signs (not with --archives-only).
+first="${version}/${archives[0]}"
+if [ "$archives_only" = 0 ]; then
+  run rclone copyto --checksum --s3-no-check-bucket --retries 3 \
+    --header-upload "$short" --header-upload 'Content-Type: application/octet-stream' \
+    "${source_dir}/index.json.sig" "${dest}/index.json.sig" || fail "upload of index.json.sig failed"
+  run rclone copyto --checksum --s3-no-check-bucket --retries 3 \
+    --header-upload "$short" --header-upload 'Content-Type: application/json' \
+    "${source_dir}/index.json" "${dest}/index.json" || fail "upload of index.json failed; agents will refuse the new signature until it is uploaded"
+fi
 
 # 4. Read back through the public URL.
-first="${version}/${archives[0]}"
 if [ "$dry_run" = 1 ]; then
-  log "dry run: would check ${base_url}index.json and ${base_url}${first}"
+  if [ "$archives_only" = 1 ]; then
+    log "dry run: would check ${base_url}${first}"
+  else
+    log "dry run: would check ${base_url}index.json and ${base_url}${first}"
+  fi
   log "dry run: nothing was uploaded"
   exit 0
 fi
@@ -150,6 +166,10 @@ size="$(curl --fail --silent --show-error --head --location --max-time 30 "${bas
   | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }')" \
   || fail "${base_url}${first} cannot be read"
 [ "$size" = "$(wc -c <"${source_dir}/${first}" | tr -d ' ')" ] || fail "${base_url}${first} has ${size:-no} bytes, not the uploaded size"
+if [ "$archives_only" = 1 ]; then
+  log "uploaded the archives of ${version}: ${base_url}${first}; index.json was not touched"
+  exit 0
+fi
 if curl --fail --silent --show-error --max-time 30 "${base_url}index.json" | cmp -s - "${source_dir}/index.json"; then
   log "published ${version}: ${base_url}index.json"
 else
