@@ -272,6 +272,14 @@ impl Cli {
             .map(|_| ())
     }
 
+    /// `gomfeed writes on|off`: whether this machine posts the comments approved in Gomfeed. The
+    /// running agent reads it at its next poll.
+    pub fn writes(&self, on: bool) -> Result<(), CliError> {
+        let word = if on { "on" } else { "off" };
+        self.run(&["writes", word], QUICK, &[0], false, |_, _| {})
+            .map(|_| ())
+    }
+
     /// `gomfeed login` with the address built into the engine (GOMFEED_URL still overrides it). Calls
     /// `on_url` with the approval page the agent opened, for "open the page again".
     pub fn login(&self, mut on_url: impl FnMut(&str)) -> Result<(), CliError> {
@@ -428,7 +436,7 @@ mod tests {
         let exe = dir.join("gomfeed");
         std::fs::write(
             &exe,
-            "#!/bin/sh\ncase \"$1\" in\n  status) echo '{\"loggedIn\":false,\"version\":\"0.2.0\"}' ;;\n  doctor) echo '{\"checks\":[{\"name\":\"chrome\",\"status\":\"fail\",\"detail\":\"x\"}],\"profiles\":[]}'; exit 1 ;;\n  login) echo 'https://gomfeed.com/cli/authorize?port=1'; sleep 30 ;;\n  *) echo 'NEED_SETUP: config not found' >&2; exit 2 ;;\nesac\n",
+            "#!/bin/sh\ncase \"$1\" in\n  status) echo '{\"loggedIn\":false,\"version\":\"0.2.0\"}' ;;\n  doctor) echo '{\"checks\":[{\"name\":\"chrome\",\"status\":\"fail\",\"detail\":\"x\"}],\"profiles\":[]}'; exit 1 ;;\n  login) echo 'https://gomfeed.com/cli/authorize?port=1'; sleep 30 ;;\n  writes) [ \"$2\" = off ] && echo 'posting is OFF' && exit 0; echo 'BAD_INPUT: expected: writes on|off|status' >&2; exit 2 ;;\n  *) echo 'NEED_SETUP: config not found' >&2; exit 2 ;;\nesac\n",
         )
         .unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -440,6 +448,8 @@ mod tests {
             cli.profile_status("Default").unwrap_err().code,
             "NEED_SETUP"
         );
+        assert_eq!(cli.writes(false), Ok(()));
+        assert_eq!(cli.writes(true).unwrap_err().code, "BAD_INPUT");
 
         let other = slot;
         let canceller = std::thread::spawn(move || {

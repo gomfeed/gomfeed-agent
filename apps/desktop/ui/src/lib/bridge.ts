@@ -38,6 +38,8 @@ export interface WizardState {
   profile: string | null;
   profileLogin: ProfileLogin | null;
   running: boolean;
+  /** The tray asked to turn posting comments on: the window asks the member first. */
+  confirmWrites: boolean;
   error: UiError | null;
 }
 
@@ -67,6 +69,8 @@ export const bridge = {
   openProfile: () => invoke<void>('open_profile'),
   profileStatus: () => invoke<ProfileLogin | null>('profile_status'),
   finish: () => invoke<FinishResult>('finish'),
+  /** The member's answer to "turn posting on?"; the only way the app turns posting on. */
+  answerWrites: (accept: boolean) => invoke<void>('answer_writes', { accept }),
   openLink: (kind: LinkKind) => invoke<boolean>('open_link', { kind }),
   onInstallLog: (cb: (line: string) => void): Promise<UnlistenFn> => listen<string>('install-log', (e) => cb(e.payload)),
   onLoginUrl: (cb: () => void): Promise<UnlistenFn> => listen('login-url', () => cb()),

@@ -17,6 +17,7 @@ import {
   MovePicture,
   NetworksStep,
   Pill,
+  WritesConfirm,
 } from './steps';
 
 /** The five jobs the member sees, and where each app step sits among them. */
@@ -100,6 +101,16 @@ export function Wizard({ bridge }: { bridge: Bridge }) {
     [bridge, run],
   );
 
+  /** Answers the tray's "turn posting on?"; the window closes once the answer is taken. */
+  const answerWrites = useCallback(
+    (accept: boolean) =>
+      run('writes', async () => {
+        await bridge.answerWrites(accept);
+        void bridge.close();
+      }),
+    [bridge, run],
+  );
+
   useEffect(() => {
     void refresh();
     const subs = [
@@ -117,8 +128,8 @@ export function Wizard({ bridge }: { bridge: Bridge }) {
   // The last step checks by itself once it is reached.
   const step = state?.step;
   useEffect(() => {
-    if (step === 'finish' && !finished && !busyRef.current && !error) void finish();
-  }, [step, finished, error, finish]);
+    if (step === 'finish' && !finished && !busyRef.current && !error && !state?.confirmWrites) void finish();
+  }, [step, finished, error, finish, state?.confirmWrites]);
 
   const act = (action: Action) => {
     switch (action) {
@@ -132,6 +143,7 @@ export function Wizard({ bridge }: { bridge: Bridge }) {
         return void bridge.openLink('logs');
       case 'retry':
         setError(null);
+        if (state?.confirmWrites) return answerWrites(true);
         if (step === 'install') return install();
         if (step === 'login') return login();
         if (step === 'finish') return finish();
@@ -232,7 +244,8 @@ export function Wizard({ bridge }: { bridge: Bridge }) {
   };
 
   const errorPanel = panelError && <ErrorPanel error={panelError} busy={busy} onAction={act} />;
-  const [headline, subline] = header(s, { loading: !state, step, current, allDone, skipped });
+  const confirmWrites = !!state?.confirmWrites;
+  const [headline, subline] = confirmWrites ? [s.writes.title, s.writes.body] : header(s, { loading: !state, step, current, allDone, skipped });
 
   const openTitle = (title: string) => {
     if (step === 'chrome') return s.chrome.title;
@@ -282,6 +295,11 @@ export function Wizard({ bridge }: { bridge: Bridge }) {
                   {s.app.close}
                 </Button>
               </div>
+            </div>
+          ) : confirmWrites ? (
+            <div className="mt-4 flex flex-col gap-4">
+              {errorPanel}
+              <WritesConfirm busy={busy} blocked={blocked} onAnswer={(accept) => void answerWrites(accept)} />
             </div>
           ) : !state ? (
             errorPanel && <div className="mt-4">{errorPanel}</div>

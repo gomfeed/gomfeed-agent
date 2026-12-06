@@ -8,7 +8,7 @@ import { type Action, asUiError, type Bridge, type FinishResult, type ProfileLog
 import { errorText, useStrings } from './lib/i18n';
 
 /** What runs now; the buttons that would start something else are off meanwhile. */
-export type Busy = null | 'checking' | 'install' | 'login' | 'finish';
+export type Busy = null | 'checking' | 'install' | 'login' | 'finish' | 'writes';
 
 /** The networks the agent recognizes a login for, in its own order (apps/agent doctor.ts). */
 export const NETWORKS = ['Facebook', 'Instagram', 'Threads', 'X', 'Reddit'] as const;
@@ -397,6 +397,25 @@ export function DoneStep({ onOpenHub, onClose }: { onOpenHub: () => void; onClos
       <Running />
       <DoneButtons onOpenHub={onOpenHub} onClose={onClose} />
     </>
+  );
+}
+
+/** "Turn posting comments on?": asked whenever the tray's posting item would turn it on. */
+export function WritesConfirm({ busy, blocked, onAnswer }: { busy: Busy; blocked: boolean; onAnswer: (accept: boolean) => void }) {
+  const s = useStrings();
+  const turningOn = busy === 'writes';
+  return (
+    <Buttons>
+      {!blocked && (
+        <Button disabled={busy !== null} onClick={() => onAnswer(true)}>
+          {turningOn && <Spinner data-icon="inline-start" />}
+          {s.writes.accept}
+        </Button>
+      )}
+      <Button variant="outline" disabled={turningOn} onClick={() => onAnswer(false)}>
+        {s.app.cancel}
+      </Button>
+    </Buttons>
   );
 }
 

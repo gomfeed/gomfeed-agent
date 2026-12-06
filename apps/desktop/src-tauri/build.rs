@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "open_profile",
     "profile_status",
     "finish",
+    "answer_writes",
     "open_link",
 ];
 

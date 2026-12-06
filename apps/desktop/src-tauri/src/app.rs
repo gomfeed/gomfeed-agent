@@ -64,6 +64,8 @@ pub struct App {
     last: Mutex<Option<Snapshot>>,
     last_doctor: Mutex<Option<Doctor>>,
     login_url: Mutex<Option<String>>,
+    /// The tray asked to turn posting on: the wizard window shows the confirmation until it is answered.
+    writes_confirm: AtomicBool,
     /// Set while an install, login or finish runs (see `begin`).
     busy: AtomicBool,
     /// Asks the tray poll for a look now; `true` runs doctor too.
@@ -83,6 +85,7 @@ impl App {
             last: Mutex::new(None),
             last_doctor: Mutex::new(None),
             login_url: Mutex::new(None),
+            writes_confirm: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             refresh: Mutex::new(None),
         }
@@ -166,6 +169,19 @@ impl App {
 
     pub fn login_url(&self) -> Option<String> {
         self.login_url.lock().unwrap().clone()
+    }
+
+    pub fn ask_writes_confirm(&self) {
+        self.writes_confirm.store(true, Ordering::Release);
+    }
+
+    /// Whether the confirmation is waiting; `take` also clears it.
+    pub fn writes_confirm(&self, take: bool) -> bool {
+        if take {
+            self.writes_confirm.swap(false, Ordering::AcqRel)
+        } else {
+            self.writes_confirm.load(Ordering::Acquire)
+        }
     }
 
     pub fn cancel(&self) -> bool {
@@ -306,6 +322,18 @@ fn spawn_detached(cmd: &mut std::process::Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_posting_confirmation_waits_until_it_is_answered_once() {
+        let app = App::new("0.2.0".into(), PathBuf::new(), true);
+        assert!(!app.writes_confirm(false));
+        app.ask_writes_confirm();
+        assert!(app.writes_confirm(false));
+        assert!(app.writes_confirm(false));
+        assert!(app.writes_confirm(true));
+        assert!(!app.writes_confirm(false));
+        assert!(!app.writes_confirm(true));
+    }
 
     #[test]
     fn an_agent_error_becomes_one_message_and_action() {

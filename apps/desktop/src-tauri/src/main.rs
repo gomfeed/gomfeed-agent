@@ -48,6 +48,7 @@ fn main() {
             wizard::open_profile,
             wizard::profile_status,
             wizard::finish,
+            wizard::answer_writes,
             wizard::open_link,
         ])
         .setup(move |tauri_app| {
@@ -81,6 +82,8 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.state::<Arc<App>>();
+                // Closing the window answers "turn posting on?" with no.
+                app.writes_confirm(true);
                 if app.in_applications {
                     // Closing the wizard hides it; the tray stays.
                     api.prevent_close();

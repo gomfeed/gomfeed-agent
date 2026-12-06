@@ -1,7 +1,7 @@
 //! The menu bar / tray icon: the agent's state on top, the everyday actions under it, refreshed every
 //! 30 seconds and right after each action.
 use crate::app::{self, App, Snapshot};
-use crate::cli::DaemonAction;
+use crate::cli::{AgentStatus, DaemonAction};
 use crate::state::TrayState;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -81,6 +81,16 @@ fn build_menu(handle: &AppHandle, app: &App, snap: Option<&Snapshot>) -> tauri::
             None::<&str>,
         )?)?,
     }
+    // Posting comments: only once the agent is signed in, labelled with what a click does.
+    if let Some(key) = writes_key(status) {
+        menu.append(&MenuItem::with_id(
+            handle,
+            "writes",
+            t(key),
+            true,
+            None::<&str>,
+        )?)?;
+    }
     menu.append(&MenuItem::with_id(
         handle,
         "hub",
@@ -111,6 +121,34 @@ fn build_menu(handle: &AppHandle, app: &App, snap: Option<&Snapshot>) -> tauri::
         None::<&str>,
     )?)?;
     Ok(menu)
+}
+
+/// The posting item's label: what clicking it does, or no item while the agent is not signed in.
+fn writes_key(status: Option<&AgentStatus>) -> Option<&'static str> {
+    let status = status.filter(|s| s.logged_in)?;
+    Some(if status.writes {
+        "tray.writesOff"
+    } else {
+        "tray.writesOn"
+    })
+}
+
+/// Turning posting off is done at once; turning it on opens the window, which asks first.
+fn on_writes(handle: &AppHandle, app: Arc<App>) {
+    let writes = app
+        .last()
+        .and_then(|s| s.status)
+        .is_some_and(|s| s.logged_in && s.writes);
+    if writes {
+        run_off_main(app, |app| {
+            if let Some(found) = app.last().and_then(|s| s.located) {
+                let _ = app.cli(&found).writes(false);
+            }
+        });
+    } else {
+        app.ask_writes_confirm();
+        show_wizard(handle);
+    }
 }
 
 fn apply(handle: &AppHandle, app: &App, snap: &Snapshot) {
@@ -202,6 +240,7 @@ fn on_menu(handle: &AppHandle, event: MenuEvent) {
         }
         // Only the tray quits; the background agent keeps running, as the menu item says.
         "quit" => handle.exit(0),
+        "writes" => on_writes(handle, app),
         "pause" | "resume" => run_off_main(app, move |app| {
             let action = if id == "pause" {
                 DaemonAction::Stop
@@ -256,6 +295,38 @@ mod tests {
         assert!(!wants_wizard(TrayState::Running));
         assert!(!wants_wizard(TrayState::Paused));
         assert!(!wants_wizard(TrayState::NeedNetworkLogin));
+    }
+
+    fn status(logged_in: bool, writes: bool) -> AgentStatus {
+        crate::cli::parse_json(&format!(
+            r#"{{"loggedIn":{logged_in},"version":"0.2.0","writes":{writes}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_posting_item_says_what_a_click_does_once_signed_in() {
+        assert_eq!(writes_key(None), None);
+        assert_eq!(writes_key(Some(&status(false, false))), None);
+        assert_eq!(
+            writes_key(Some(&status(true, false))),
+            Some("tray.writesOn")
+        );
+        assert_eq!(
+            writes_key(Some(&status(true, true))),
+            Some("tray.writesOff")
+        );
+    }
+
+    #[test]
+    fn the_posting_labels_exist_in_both_languages() {
+        use crate::i18n::{Lang, Strings};
+        for lang in [Lang::Vi, Lang::En] {
+            let s = Strings::load(lang);
+            for key in ["tray.writesOn", "tray.writesOff"] {
+                assert_ne!(s.get(key), key);
+            }
+        }
     }
 
     #[test]

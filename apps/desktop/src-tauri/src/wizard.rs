@@ -31,6 +31,8 @@ pub struct WizardState {
     pub profile: Option<String>,
     pub profile_login: Option<ProfileLogin>,
     pub running: bool,
+    /// The tray asked to turn posting on: the window asks the member first.
+    pub confirm_writes: bool,
     /// An installed engine that answered with an error.
     pub error: Option<UiError>,
 }
@@ -69,6 +71,8 @@ pub async fn wizard_state(
                 .map(|p| p.name.clone()),
             profile_login,
             running: snap.status.as_ref().is_some_and(|s| s.running),
+            confirm_writes: app.writes_confirm(false)
+                && snap.status.as_ref().is_some_and(|s| s.logged_in),
             error: snap
                 .error
                 .clone()
@@ -234,6 +238,38 @@ pub async fn finish(state: AppState<'_>) -> Result<FinishResult, UiError> {
     })
     .await;
     state.request_refresh(true);
+    result
+}
+
+/// The member's answer to "turn posting on?", the only way posting is turned on from the app. Refused
+/// unless the tray asked: the window never turns posting on by itself.
+#[tauri::command]
+pub async fn answer_writes(state: AppState<'_>, accept: bool) -> Result<(), UiError> {
+    let app = state.inner().clone();
+    if !accept {
+        app.writes_confirm(true);
+        return Ok(());
+    }
+    let _busy = app.begin()?;
+    let result = blocking(move || {
+        if !app.writes_confirm(false) {
+            return Err(UiError::from(CliError::new(
+                "NOT_ASKED",
+                "posting was not asked for from the tray",
+            )));
+        }
+        let Some(found) = engine::locate_here() else {
+            return Err(UiError::from(CliError::new(
+                "NEED_SETUP",
+                "gomfeed is not installed",
+            )));
+        };
+        app.cli(&found).writes(true).map_err(UiError::from)?;
+        app.writes_confirm(true);
+        Ok(())
+    })
+    .await;
+    state.request_refresh(false);
     result
 }
 

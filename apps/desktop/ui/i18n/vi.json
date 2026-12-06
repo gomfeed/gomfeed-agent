@@ -10,6 +10,8 @@
     "openProfile": "Mở Chrome của profile",
     "pause": "Tạm dừng",
     "resume": "Tiếp tục",
+    "writesOn": "Bật đăng bình luận",
+    "writesOff": "Tắt đăng bình luận",
     "openHub": "Mở Gomfeed",
     "openWizard": "Mở trình hướng dẫn",
     "openLogs": "Xem nhật ký",
@@ -105,6 +107,11 @@
     "ok": "Gomfeed đang chạy nền. Bạn có thể đóng cửa sổ này.",
     "failed": "Một bước kiểm tra chưa đạt, nên Gomfeed chưa chạy:",
     "warn": "Lưu ý:"
+  },
+  "writes": {
+    "title": "Bật đăng bình luận từ máy này?",
+    "body": "Khi bật, máy này sẽ đăng những bình luận đã được duyệt trên Gomfeed, bằng các tài khoản đang đăng nhập trong Chrome của profile. Bạn có thể tắt bất cứ lúc nào trong menu Gomfeed trên thanh menu.",
+    "accept": "Bật đăng bình luận"
   },
   "errors": {
     "needLogin": "Chưa đăng nhập xong, hoặc đã hết thời gian chờ. Hãy đăng nhập lại.",

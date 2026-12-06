@@ -16,6 +16,7 @@
     "allow-open-profile",
     "allow-profile-status",
     "allow-finish",
+    "allow-answer-writes",
     "allow-open-link",
     "core:window:allow-close"
   ]

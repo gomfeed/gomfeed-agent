@@ -10,6 +10,8 @@
     "openProfile": "Open the profile's Chrome",
     "pause": "Pause",
     "resume": "Resume",
+    "writesOn": "Turn on posting comments",
+    "writesOff": "Turn off posting comments",
     "openHub": "Open Gomfeed",
     "openWizard": "Open setup",
     "openLogs": "View logs",
@@ -105,6 +107,11 @@
     "ok": "Gomfeed is running in the background. You can close this window.",
     "failed": "A check did not pass, so Gomfeed is not running yet:",
     "warn": "Note:"
+  },
+  "writes": {
+    "title": "Post comments from this computer?",
+    "body": "Once on, this computer posts the comments approved in Gomfeed, as the accounts signed in to the profile’s Chrome. You can turn it off any time from the Gomfeed menu in the menu bar.",
+    "accept": "Turn on posting comments"
   },
   "errors": {
     "needLogin": "Sign-in did not finish, or the wait ran out. Sign in again.",

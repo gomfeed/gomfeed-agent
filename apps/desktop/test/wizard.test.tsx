@@ -23,6 +23,7 @@ function state(over: Partial<WizardState>): WizardState {
     profile: null,
     profileLogin: null,
     running: false,
+    confirmWrites: false,
     error: null,
     ...over,
   };
@@ -45,6 +46,7 @@ function fakeBridge(states: WizardState[], over: Partial<Bridge> = {}) {
     openProfile: vi.fn(async () => {}),
     profileStatus: vi.fn(async (): Promise<ProfileLogin | null> => null),
     finish: vi.fn(async (): Promise<FinishResult> => ({ checks: [], started: true })),
+    answerWrites: vi.fn(async () => {}),
     openLink: vi.fn(async () => true),
     onInstallLog: on('install-log'),
     onLoginUrl: on('login-url'),
@@ -238,6 +240,51 @@ function sheet() {
     done: rows.filter((r) => r.getAttribute('data-state') === 'done').length,
   };
 }
+
+describe('posting comments', () => {
+  const asked = () => state({ step: 'done', verdict: 'current', running: true, confirmWrites: true });
+
+  it('asks before turning posting on, with the warning, and never turns it on by itself', async () => {
+    const { bridge } = fakeBridge([asked()]);
+    render(<Wizard bridge={bridge} />);
+    expect(await screen.findByRole('heading', { level: 1, name: en.writes.title })).toBeTruthy();
+    expect(screen.getByText(en.writes.body)).toBeTruthy();
+    expect(screen.queryByRole('list', { name: en.app.title })).toBeNull();
+    expect(bridge.answerWrites).not.toHaveBeenCalled();
+    expect(bridge.finish).not.toHaveBeenCalled();
+  });
+
+  it('turns posting on only when the member accepts, then closes', async () => {
+    const { bridge } = fakeBridge([asked(), state({ step: 'done', verdict: 'current', running: true })]);
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.writes.accept }));
+    await waitFor(() => expect(bridge.close).toHaveBeenCalledOnce());
+    expect(bridge.answerWrites).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('cancelling answers no and closes', async () => {
+    const { bridge } = fakeBridge([asked(), state({ step: 'done', verdict: 'current', running: true })]);
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.app.cancel }));
+    await waitFor(() => expect(bridge.close).toHaveBeenCalledOnce());
+    expect(bridge.answerWrites).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('a failure stays on the question with its message, and the retry turns posting on again', async () => {
+    const { bridge } = fakeBridge([asked()], {
+      answerWrites: vi.fn(async () => {
+        throw { code: 'TIMEOUT', key: 'timeout', action: 'retry', detail: 'gomfeed writes took longer than 30 s' };
+      }),
+    });
+    render(<Wizard bridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', { name: en.writes.accept }));
+    expect(await screen.findByText(en.errors.timeout)).toBeTruthy();
+    expect(bridge.close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: en.actions.retry }));
+    await waitFor(() => expect(bridge.answerWrites).toHaveBeenCalledTimes(2));
+    expect(bridge.answerWrites).toHaveBeenLastCalledWith(true);
+  });
+});
 
 describe('checklist', () => {
   const cases: [Step, number, number][] = [
